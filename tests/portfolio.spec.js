@@ -122,7 +122,18 @@ test("project index links to a separate project page with complete titles", asyn
   await expect(
     page.getByRole("heading", { name: "Projects", exact: true }),
   ).toBeVisible();
-  await expect(page.locator(".project-card")).toHaveCount(3);
+  await expect(page.locator(".project-card")).toHaveCount(4);
+  const artistInsightCard = page.locator(".project-card").filter({
+    has: page.getByRole("heading", { name: "Artist Insight", exact: true }),
+  });
+  await expect(artistInsightCard.locator(".project-card-link")).toHaveAttribute(
+    "href",
+    /projects\/artist-insight\/$/,
+  );
+  await expect(artistInsightCard.locator(".project-cover img")).toHaveAttribute(
+    "src",
+    /artist-insight\/.*\/phone\/followings\.png$/,
+  );
   const yarikCard = page.locator(".project-card").filter({ has: page.getByRole("heading", { name: "Yarik LLM Bot", exact: true }) });
   const card = await yarikCard.boundingBox();
   expect(card.width).toBeLessThanOrEqual(400);
@@ -141,10 +152,19 @@ test("project index links to a separate project page with complete titles", asyn
   await readyImages(page);
   expect(await cover.evaluate((image) => image.naturalWidth)).toBe(1560);
   const coverTheme = await page.locator("html").getAttribute("data-theme");
+  const coverBackgrounds = { dark: "rgb(25, 20, 20)", light: "rgb(247, 251, 247)" };
+  const artistInsightScreen = artistInsightCard.locator(".project-cover-screen");
+  await expect(artistInsightScreen).toHaveCSS("background-color", coverBackgrounds[coverTheme]);
   await page.locator("#theme-toggle").click();
+  const switchedTheme = coverTheme === "dark" ? "light" : "dark";
   await expect(cover).toHaveAttribute(
     "src",
-    new RegExp("/" + (coverTheme === "dark" ? "light" : "dark") + "/phone/outbound\\.png$"),
+    new RegExp("/" + switchedTheme + "/phone/outbound\\.png$"),
+  );
+  await expect(artistInsightScreen).toHaveCSS("background-color", coverBackgrounds[switchedTheme]);
+  await expect(artistInsightScreen.locator("img")).toHaveAttribute(
+    "src",
+    new RegExp("/" + switchedTheme + "/phone/followings\\.png$"),
   );
   await page.locator("#theme-toggle").click();
   await yarikCard.locator(".project-card-link").click();

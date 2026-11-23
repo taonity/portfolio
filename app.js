@@ -826,9 +826,9 @@ function sizeDevices() {
     }, 80);
 }
 
-function coverSource(project) {
+function coverSource(project, colorScheme) {
   return asset(
-    `assets/projects/${project.id}/${theme()}/${project.cover.format}/${project.cover.scene}.png`,
+    `assets/projects/${project.id}/${colorScheme}/${project.cover.format}/${project.cover.scene}.png`,
   );
 }
 
@@ -844,9 +844,11 @@ function warmProject(project) {
 
 async function loadCover(card) {
   const revision = ++card.revision;
+  const colorScheme = theme();
   card.cover.dataset.status = "loading";
   card.cover.setAttribute("aria-busy", "true");
-  card.image.src = coverSource(card.project);
+  card.cover.style.setProperty("--project-cover-background", card.project.cover.background?.[colorScheme] ?? "");
+  card.image.src = coverSource(card.project, colorScheme);
   try {
     await card.image.decode();
   } catch {
