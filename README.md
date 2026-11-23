@@ -2,7 +2,7 @@
 
 Static portfolio with project pages and screenshots imported from GitHub release bundles.
 
-[Live site](https://taonity.github.io/taonity-portfolio/)
+[Live site](https://taonity.github.io/portfolio/)
 
 ## Run locally
 

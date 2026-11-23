@@ -21,7 +21,7 @@ const state = {
   expandedFormat: null,
   expandedRevision: 0,
   expandedImages: new Map(),
-  projectWarmups: new Map(),
+  projectWarmups: new Set(),
 };
 
 const slideInterval = 8000;
@@ -354,31 +354,22 @@ async function selectScene(id, updateUrl = true, options = {}) {
     scene: scenes(format).find((item) => item.id === selected.id),
   }));
   let images;
-  let firstImages;
   try {
-    // Put a small, decoded pair on screen while the sharper previews load.
-    // Later scene changes keep their existing synchronized transition.
-    if (!state.initialized) {
-      firstImages = await Promise.all(
-        pending.map(({ scene, format }) =>
-          preparePreview(scene, format, "high", scene.previews?.[0] || scene)
-            .catch(() => preparePreview(scene, format)),
-        ),
-      );
-      if (revision !== state.revision) return;
-      pending.forEach(({ scene, format }, index) =>
-        displayPreview(
-          state.devices.get(format), firstImages[index], scene, format, false, true,
-        ),
-      );
-    }
     images = await Promise.all(
-      pending.map(({ scene, format }, index) =>
-        preparePreview(scene, format).catch((error) => {
-          if (firstImages) return firstImages[index];
+      pending.map(({ scene, format }) => {
+        const source = previewSource(scene, format);
+        return preparePreview(scene, format, "high", source).catch((error) => {
+          const fallback = scene.previews?.[0];
+          if (
+            !state.initialized &&
+            revision === state.revision &&
+            fallback &&
+            fallback.src !== source.src
+          )
+            return preparePreview(scene, format, "high", fallback);
           throw error;
-        }),
-      ),
+        });
+      }),
     );
   } catch {
     if (revision === state.revision) {
@@ -844,21 +835,11 @@ function coverSource(project) {
 function warmProject(project) {
   const connection = navigator.connection;
   if (connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType || "")) return;
-  const selectedTheme = theme();
-  const key = project.id + "/" + selectedTheme;
-  if (state.projectWarmups.has(key)) return;
-  const promise = loadJson("data/screenshots/" + project.id + ".json")
-    .then((data) => Promise.all(["desktop", "phone"].map((format) => {
-      const scene = data.scenes[selectedTheme][format][0];
-      const source = scene.previews?.[0] || scene;
-      const image = new Image();
-      image.fetchPriority = "low";
-      image.decoding = "async";
-      image.src = asset(source.src);
-      return image.decode().then(() => image);
-    })))
-    .catch(() => state.projectWarmups.delete(key));
-  state.projectWarmups.set(key, promise);
+  if (state.projectWarmups.has(project.id)) return;
+  state.projectWarmups.add(project.id);
+  loadJson("data/screenshots/" + project.id + ".json").catch(() =>
+    state.projectWarmups.delete(project.id),
+  );
 }
 
 async function loadCover(card) {

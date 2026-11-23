@@ -1172,22 +1172,25 @@ test("homepage cover state survives rapid theme switches and loading failures", 
   }
 });
 
-test("card intent warms only the first preview pair for the active theme", async ({ page }, testInfo) => {
+test("card intent warms screenshot metadata once without downloading previews", async ({ page }) => {
+  const metadata = [];
   const requests = [];
   page.on("request", (request) => {
-    if (/\/messages@\d+\.png$/.test(request.url())) requests.push(request.url());
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/data/screenshots/")) metadata.push(path);
+    if (/\/messages@\d+\.png$/.test(path)) requests.push(path);
   });
   await page.goto("/");
   const link = page.locator('a[href$="/projects/sinair-llm-bot/"]');
   await expect(link).toBeVisible();
-  expect(requests).toHaveLength(0);
+  expect(metadata).toHaveLength(0);
+  const loaded = page.waitForResponse("**/data/screenshots/sinair-llm-bot.json");
   await link.focus();
-  await expect.poll(() => requests.length).toBe(2);
-  const theme = testInfo.project.use.colorScheme;
-  expect(requests.some((url) => url.endsWith(`/${theme}/desktop/messages@1232.png`))).toBe(true);
-  expect(requests.some((url) => url.endsWith(`/${theme}/phone/messages@390.png`))).toBe(true);
+  expect((await loaded).ok()).toBe(true);
   await link.blur();
   await link.focus();
+  expect(metadata).toEqual(["/data/screenshots/sinair-llm-bot.json"]);
+  expect(requests).toHaveLength(0);
   await link.click();
   await expect(page.locator("#project-views")).toHaveAttribute("aria-busy", "false");
   await expectBothScenes(page, "messages");
@@ -1213,8 +1216,8 @@ test("data saving connections skip speculative screenshot downloads", async ({ p
   await expectBothScenes(page, "messages");
 });
 
-test("the first pair is visible while sharper images are still loading", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-light", "Shared progressive loading behavior");
+test("the first screenshot pair appears at its final size", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-light", "High-DPI desktop where the smaller previews did not fill the frames");
   let release;
   let blocked = false;
   const gate = new Promise((resolve) => { release = resolve; });
@@ -1224,18 +1227,22 @@ test("the first pair is visible while sharper images are still loading", async (
     await route.continue();
   });
   try {
-    await page.goto(projectPath);
+    await page.goto(projectPath, { waitUntil: "domcontentloaded" });
     await expect.poll(() => blocked).toBe(true);
-    await expectBothScenes(page, "messages");
-    for (const format of ["desktop", "phone"]) {
-      const image = page.locator(`.${format}-scroll > img`);
-      await expect(image).toBeVisible();
-      expect(await image.evaluate((node) => node.complete && node.naturalWidth > 0)).toBe(true);
-    }
-    await expect(page.locator(".desktop-scroll > img")).toHaveAttribute("src", /messages@1232\.png$/);
+    await expect(page.locator("#project-views")).toHaveAttribute("aria-busy", "true");
+    await expect(page.locator(".device-scroll > img[src]")).toHaveCount(0);
+    const frames = [page.locator(".desktop-scroll"), page.locator(".phone-scroll")];
+    const before = await Promise.all(frames.map((frame) => frame.boundingBox()));
     release();
     await expect(page.locator("#project-views")).toHaveAttribute("aria-busy", "false");
+    await expectBothScenes(page, "messages");
     await expect(page.locator(".desktop-scroll > img")).toHaveAttribute("src", /messages@2464\.png$/);
+    await expect(page.locator(".phone-scroll > img")).toHaveAttribute("src", /messages@780\.png$/);
+    for (const [index, frame] of frames.entries()) {
+      expect(await frame.boundingBox()).toEqual(before[index]);
+      const image = await frame.locator("img").boundingBox();
+      expect(Math.abs(image.width - await frame.evaluate((node) => node.clientWidth))).toBeLessThan(1);
+    }
   } finally {
     release();
   }
