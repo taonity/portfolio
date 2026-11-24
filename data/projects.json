@@ -90,19 +90,19 @@
     "category": "Applications",
     "description": "Sharing the artists you follow on Spotify means piecing together individual artist links. That makes it tedious to recommend your discoveries or compare music tastes with a friend. Artist Insight gives you one link anyone can open to see your full list. You can also fill in missing genres with AI and explore your followings by genre, follower count, and popularity.",
     "liveUrl": "https://artist-insight.taonity.org/",
-    "availability": "The live site uses Spotify sign-in. The screenshots show the demo owner account with fictional artists and users.",
+    "availability": "The live site uses Spotify sign-in. The screenshots show Main, Settings, and Share with fictional demo data. Mira Vell is signed in; Share displays Rumi Cade's followed artists.",
     "basedOn": "fullstack-starter",
     "tags": ["Spotify Web API", "OpenAI API", "Ko-fi Webhooks"],
     "cover": {
       "format": "phone",
-      "scene": "followings",
+      "scene": "main",
       "background": { "light": "#f7fbf7", "dark": "#191414" }
     },
-    "sceneOrder": ["followings", "account", "users", "access-requests", "runtime-settings", "audit-log"],
+    "sceneOrder": ["main", "settings", "share"],
     "sceneLabels": {
-      "access-requests": "Access requests",
-      "runtime-settings": "Runtime settings",
-      "audit-log": "Audit log"
+      "main": "Main",
+      "settings": "Settings",
+      "share": "Share"
     },
     "language": "Kotlin / TypeScript",
     "repository": "https://github.com/taonity/artist-insight-service",

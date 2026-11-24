@@ -649,6 +649,13 @@ body[data-page="index"] {
   align-items: center;
   height: 40px;
 }
+.gallery-navigation:not(.is-overflow) .scene-options {
+  justify-content: center;
+  transform: none !important;
+}
+.gallery-navigation:not(.is-overflow) .splide__slide:last-child {
+  margin-right: 0 !important;
+}
 .scene-navigation .splide__slide {
   display: flex;
   align-items: center;

@@ -35,6 +35,7 @@ The [Pages workflow](.github/workflows/pages.yml) deploys on pushes to `main` an
 ## Notes
 
 - Generated screenshots and their metadata are ignored by Git. Run the sync before building a fresh checkout.
+- Artist Insight shows only Main, Settings, and Share. Publish its updated three-page screenshot bundle before deploying this portfolio configuration. For local review, import the Artist Insight `screenshots/` directory with `npm run import:screenshots -- /path/to/artist-insight/screenshots artist-insight`.
 - Capture sources must be public. No cross-repository secret is needed.
 - GitHub can delay scheduled checks and disable them after 60 days without repository activity. Re-enable the workflow if needed; the published site stays online.
 - Font and Splide licenses are included under `assets/`.

@@ -2,6 +2,44 @@ import { expect, test } from "@playwright/test";
 
 const projectPath = "/projects/sinair-llm-bot/";
 
+test("Artist Insight shows only Main, Settings and another listener's Share page", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/projects/artist-insight/");
+  await expect(page.locator("#project-views")).toHaveAttribute("aria-busy", "false");
+  await page.getByRole("button", { name: "Pause slideshow", exact: true }).click();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.locator(".scene-button")).toHaveText(["Main", "Settings", "Share"]);
+  await expect(page.locator("#project-availability")).toContainText("Mira Vell is signed in");
+  await expect(page.locator("#project-availability")).toContainText("Rumi Cade's followed artists");
+  await expectBothScenes(page, "main");
+  const initialPositions = await page.locator(".scene-button").evaluateAll(
+    buttons => buttons.map(button => button.getBoundingClientRect().left),
+  );
+  for (const scene of ["settings", "share"]) {
+    await chooseScene(page, scene);
+    await expect(page.locator("#project-views")).toHaveAttribute("aria-busy", "false");
+    await expectBothScenes(page, scene);
+    await readyImages(page);
+    const movement = await page.locator(".gallery-navigation").evaluate(async (bar, initial) => {
+      const buttons = [...bar.querySelectorAll(".scene-button")];
+      const track = bar.querySelector(".scene-navigation").getBoundingClientRect();
+      let maximum = 0;
+      const until = performance.now() + 600;
+      while (performance.now() < until) {
+        buttons.forEach((button, index) => {
+          const bounds = button.getBoundingClientRect();
+          maximum = Math.max(maximum, Math.abs(bounds.left - initial[index]));
+          if (bounds.left < track.left - 1 || bounds.right > track.right + 1)
+            maximum = Infinity;
+        });
+        await new Promise(requestAnimationFrame);
+      }
+      return maximum;
+    }, initialPositions);
+    expect(movement).toBeLessThan(1);
+  }
+});
+
 test("GenTool has a project page with synchronized, scrollable screenshot views", async ({ page }) => {
   await page.goto("/");
   const card = page.locator(".project-card").filter({ has: page.getByRole("heading", { name: "GenTool Data Viewer", exact: true }) });
@@ -135,7 +173,7 @@ test("project index links to a separate project page with complete titles", asyn
   );
   await expect(artistInsightCard.locator(".project-cover img")).toHaveAttribute(
     "src",
-    /artist-insight\/.*\/phone\/followings\.png$/,
+    /artist-insight\/.*\/phone\/main\.png$/,
   );
   const yarikCard = page.locator(".project-card").filter({ has: page.getByRole("heading", { name: "Yarik LLM Bot", exact: true }) });
   await expect(page.locator(".device-view")).toHaveCount(0);
@@ -164,7 +202,7 @@ test("project index links to a separate project page with complete titles", asyn
   await expect(artistInsightScreen).toHaveCSS("background-color", coverBackgrounds[switchedTheme]);
   await expect(artistInsightScreen.locator("img")).toHaveAttribute(
     "src",
-    new RegExp("/" + switchedTheme + "/phone/followings\\.png$"),
+    new RegExp("/" + switchedTheme + "/phone/main\\.png$"),
   );
   await page.locator("#theme-toggle").click();
   await yarikCard.locator(".project-card-link").click();

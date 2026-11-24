@@ -693,6 +693,9 @@ function showProject(project, screenshotData, projects) {
     const scene = scenes("desktop")[index];
     if (scene && scene.id !== state.scene) selectScene(scene.id);
   });
+  state.navigation.on("overflow", (isOverflow) => {
+    state.navigation.options = { drag: isOverflow };
+  });
   state.navigation.on("drag", () => holdSlide("navigation-drag", true));
   state.navigation.on("dragged", () => holdSlide("navigation-drag", false));
   state.navigation.mount();
