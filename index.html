@@ -12,17 +12,14 @@
   </head>
   <body data-page="index">
     <a class="skip-link" href="#projects">Skip to projects</a>
-    <header class="site-header">
+    <header class="site-header index-header">
       <a class="identity" href="./">
         <span class="monogram" aria-hidden="true">ad<span>.</span></span>
         <span>Artiom Diulgher</span>
       </a>
       <nav aria-label="Main navigation">
-        <a
-          href="https://github.com/GeneralTao2"
-          target="_blank"
-          rel="noopener noreferrer"
-          >GitHub ↗</a
+        <a class="contact-shortcut" href="#contact"
+          >Contact <span aria-hidden="true">↓</span></a
         ><button
           class="theme-toggle"
           id="theme-toggle"
@@ -43,13 +40,45 @@
         </button>
       </nav>
     </header>
-    <main class="project-index" id="projects">
-      <h1>Projects</h1>
+    <main class="project-index" id="projects" aria-labelledby="projects-title">
+      <h1 class="visually-hidden" id="projects-title">Projects</h1>
       <div class="project-grid" id="project-grid" aria-busy="true"></div>
       <noscript
         ><p><a href="projects/sinair-llm-bot/">Yarik LLM Bot</a></p>
         <p><a href="projects/fullstack-starter/">Fullstack Starter</a></p></noscript
       >
     </main>
+    <footer class="contact-footer" aria-labelledby="contact">
+      <div class="contact-footer-content">
+        <div>
+          <h2 id="contact" tabindex="-1">Get in touch</h2>
+          <address class="contact-email">
+            <a href="mailto:artiom.diulgher@gmail.com">artiom.diulgher@gmail.com</a>
+          </address>
+        </div>
+        <nav aria-label="Professional profiles">
+          <ul class="contact-links">
+            <li>
+              <a class="button" href="https://md.linkedin.com/in/artiom-diulgher"
+                >LinkedIn <span aria-hidden="true">↗</span></a
+              >
+            </li>
+            <li>
+              <a class="button" href="https://github.com/GeneralTao2"
+                >GitHub <span aria-hidden="true">↗</span></a
+              >
+            </li>
+            <li>
+              <a
+                class="button"
+                href="https://github.com/taonity"
+                aria-label="Taonity on GitHub"
+                >Taonity <span aria-hidden="true">↗</span></a
+              >
+            </li>
+          </ul>
+        </nav>
+      </div>
+    </footer>
   </body>
 </html>

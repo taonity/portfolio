@@ -47,7 +47,8 @@ const server = createServer((request, response) => {
     "Content-Type",
     types[path.extname(file)] || "application/octet-stream",
   );
-  response.setHeader("Cache-Control", "no-store");
+  const cacheable = [".png", ".webp"].includes(path.extname(file));
+  response.setHeader("Cache-Control", cacheable ? "private, max-age=300" : "no-store");
   createReadStream(file).pipe(response);
 });
 server.listen(port, "127.0.0.1", () =>

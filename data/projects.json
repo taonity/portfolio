@@ -6,7 +6,8 @@
     "description": "Your group chat hits a question nobody can settle. Copying the conversation into a separate LLM chat breaks the flow. Yarik brings an LLM into the group as a chat member, so you can ask, argue, and work things out together, right where the conversation is happening.",
     "liveUrl": "https://sinair-llm-bot.taonity.org/",
     "availability": "Yarik is in closed testing. The bot is publicly accessible, but I’m keeping the test chat link off the portfolio for now. Integrations with popular chat platforms are planned.",
-    "tags": ["Kotlin", "Spring Boot", "TypeScript", "Next.js", "PostgreSQL"],
+    "basedOn": "fullstack-starter",
+    "tags": ["OpenRouter", "WebSocket"],
     "cover": { "format": "phone", "scene": "outbound" },
     "language": "Kotlin / TypeScript",
     "repository": "https://github.com/taonity/sinair-llm-bot",
@@ -23,7 +24,17 @@
     "description": "Every new web app needs sign-in, access control, and a place to manage it. Fullstack Starter puts those pieces in a Kotlin and Next.js template, so you can start building your actual idea instead of setting them up again.",
     "liveUrl": "https://fullstack-starter.taonity.org/",
     "availability": "The live site shows the sign-in flow. Console access requires approval; the screenshots show the included admin tools.",
-    "tags": ["Kotlin", "Spring Boot", "TypeScript", "Next.js", "PostgreSQL"],
+    "tags": [
+      "Kotlin",
+      "Spring Boot",
+      "TypeScript",
+      "Next.js",
+      "PostgreSQL",
+      "Google OAuth2",
+      "PostgreSQL backups",
+      "Grafana",
+      "GitHub Actions CI/CD"
+    ],
     "cover": { "format": "phone", "scene": "admin" },
     "sceneOrder": ["admin", "config", "about", "login", "request-access", "access-pending"],
     "sceneLabels": { "login": "Sign in", "request-access": "Request access", "access-pending": "Access pending" },
@@ -39,16 +50,11 @@
     "id": "gentool-data-viewer",
     "title": "GenTool Data Viewer",
     "category": "Gaming tools",
-    "description": "Find a Zero Hour replay without digging through GenTool folders. Search and sort matches, jump from a player to their replay history, and open replay files in a few clicks. Player aliases and linked Discord accounts help identify opponents, while sortable stats and CPU benchmark scores help you spot weaker hardware before a match and avoid slow games.",
+    "description": "Find a Zero Hour replay without digging through GenTool folders. Search and sort matches, jump from a player to their replay history, and open replay files in a few clicks. Player aliases and linked Discord accounts help you identify opponents. Use the sortable stats and CPU benchmark scores to spot weaker hardware before a match and avoid slow games.",
     "liveUrl": "https://gentool-data-viewer.taonity.org/",
     "availability": "Browse player and replay data on the live site. Discord sign-in enables player linking and rescan requests. These screenshots use fictional data.",
-    "tags": [
-      "Kotlin",
-      "Spring Boot",
-      "TypeScript",
-      "Next.js",
-      "PostgreSQL"
-    ],
+    "basedOn": "fullstack-starter",
+    "tags": ["GenTool Apache index parser", "Discord OAuth2", "PassMark"],
     "cover": {
       "format": "phone",
       "scene": "players"
@@ -85,13 +91,14 @@
     "description": "Sharing the artists you follow on Spotify means piecing together individual artist links. That makes it tedious to recommend your discoveries or compare music tastes with a friend. Artist Insight gives you one link anyone can open to see your full list. You can also fill in missing genres with AI and explore your followings by genre, follower count, and popularity.",
     "liveUrl": "https://artist-insight.taonity.org/",
     "availability": "The live site uses Spotify sign-in. The screenshots show the demo owner account with fictional artists and users.",
-    "tags": ["Kotlin", "Spring Boot", "TypeScript", "Next.js", "PostgreSQL"],
+    "basedOn": "fullstack-starter",
+    "tags": ["Spotify Web API", "OpenAI API", "Ko-fi Webhooks"],
     "cover": {
       "format": "phone",
       "scene": "followings",
       "background": { "light": "#f7fbf7", "dark": "#191414" }
     },
-    "sceneOrder": ["followings", "users", "access-requests", "runtime-settings", "audit-log", "account"],
+    "sceneOrder": ["followings", "account", "users", "access-requests", "runtime-settings", "audit-log"],
     "sceneLabels": {
       "access-requests": "Access requests",
       "runtime-settings": "Runtime settings",

@@ -6,14 +6,15 @@ test("GenTool has a project page with synchronized, scrollable screenshot views"
   await page.goto("/");
   const card = page.locator(".project-card").filter({ has: page.getByRole("heading", { name: "GenTool Data Viewer", exact: true }) });
   const description = await card.locator(".project-card-content p").textContent();
-  const tags = await card.locator(".technology-list li").allTextContents();
+  const tags = await card.locator(".project-tags li").allTextContents();
+  expect(tags).toContain("GenTool Apache index parser");
   await expect(card.locator(".project-cover img")).toHaveAttribute("src", /\/phone\/players\.png$/);
   await card.locator(".project-card-link").click();
   await expect(page.locator("#project-views")).toHaveAttribute("aria-busy", "false");
   await expect(page.locator("#project-title")).toHaveText("GenTool Data Viewer");
   await expect(page).toHaveTitle("GenTool Data Viewer");
   await expect(page.locator("#project-description")).toHaveText(description);
-  await expect(page.locator(".technology-list li")).toHaveText(tags);
+  await expect(page.locator(".project-tags li")).toHaveText(tags);
   await expect(page.locator("#project-live")).toHaveAttribute("href", "https://gentool-data-viewer.taonity.org/");
   await expect(page.locator(".scene-button")).toHaveCount(8);
   await expectBothScenes(page, "players");
@@ -27,7 +28,7 @@ test("GenTool has a project page with synchronized, scrollable screenshot views"
   await expect(page.locator("#expanded-view")).toBeHidden();
   await page.setViewportSize({ width: 320, height: 568 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(568);
+  await expect.poll(() => page.locator(".project-layout").evaluate((node) => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(568);
 });
 
 async function openProject(page) {
@@ -117,12 +118,14 @@ function expectBothScenes(page, scene) {
 test("project index links to a separate project page with complete titles", async ({
   page,
 }) => {
+  const projectsResponse = page.waitForResponse("**/data/projects.json");
   await page.goto("/");
+  const projects = await (await projectsResponse).json();
   await expect(page).toHaveTitle("Projects");
   await expect(
     page.getByRole("heading", { name: "Projects", exact: true }),
   ).toBeVisible();
-  await expect(page.locator(".project-card")).toHaveCount(4);
+  await expect(page.locator(".project-card")).toHaveCount(projects.length);
   const artistInsightCard = page.locator(".project-card").filter({
     has: page.getByRole("heading", { name: "Artist Insight", exact: true }),
   });
@@ -135,18 +138,15 @@ test("project index links to a separate project page with complete titles", asyn
     /artist-insight\/.*\/phone\/followings\.png$/,
   );
   const yarikCard = page.locator(".project-card").filter({ has: page.getByRole("heading", { name: "Yarik LLM Bot", exact: true }) });
-  const card = await yarikCard.boundingBox();
-  expect(card.width).toBeLessThanOrEqual(400);
-  expect(card.height).toBeLessThan(650);
   await expect(page.locator(".device-view")).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "Yarik LLM Bot", exact: true }),
   ).toBeVisible();
   const description = await yarikCard.locator(".project-card-content p").textContent();
-  const tags = await yarikCard.locator(".technology-list li").allTextContents();
+  const tags = await yarikCard.locator(".project-tags li").allTextContents();
   expect(description).toMatch(/^Your group chat hits a question nobody can settle/);
   expect(description).not.toMatch(/assistant|room summaries|tool calls|request\/response|—/i);
-  expect(tags.length).toBeGreaterThan(0);
+  expect(tags).toEqual(["Built on Fullstack Starter", "OpenRouter", "WebSocket"]);
   const cover = yarikCard.locator(".project-cover img");
   await expect(cover).toHaveAttribute("src", /\/phone\/outbound\.png$/);
   await readyImages(page);
@@ -178,7 +178,7 @@ test("project index links to a separate project page with complete titles", asyn
   await expect(page.getByRole("link", { name: "Live site" })).toHaveAttribute("href", "https://sinair-llm-bot.taonity.org/");
   await expect(page.locator("#project-availability")).toContainText("closed testing");
   await expect(page.locator("#project-availability")).toContainText("popular chat platforms are planned");
-  expect(await page.locator(".technology-list li").allTextContents()).toEqual(tags);
+  expect(await page.locator(".project-tags li").allTextContents()).toEqual(tags);
   const title = await page.locator("#project-title").evaluate((node) => ({
     width: node.clientWidth,
     content: node.scrollWidth,
@@ -196,12 +196,170 @@ test("project index links to a separate project page with complete titles", asyn
   ).toBeVisible();
 });
 
+test("the homepage centers complete and partial rows at each layout size", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-light", "Shared responsive layout");
+  const cards = page.locator(".project-card");
+  let showExtraProject = false;
+  await page.route("**/data/projects.json", async (route) => {
+    const response = await route.fetch();
+    const projects = (await response.json()).slice(0, 4);
+    if (showExtraProject) {
+      projects.push({ ...projects[0], id: "extra-project", title: "Extra project" });
+    }
+    await route.fulfill({ response, json: projects });
+  });
+
+  const checkLayout = async (width, height, rowSizes) => {
+    await page.setViewportSize({ width, height });
+    const layout = await cards.evaluateAll((nodes) => {
+      const rows = new Map();
+      for (const node of nodes) {
+        const card = node.getBoundingClientRect();
+        const row = rows.get(card.top) || [];
+        row.push(card);
+        rows.set(card.top, row);
+      }
+      return {
+        rows: Array.from(rows.values(), (row) => ({
+          count: row.length,
+          left: row[0].left,
+          right: document.documentElement.clientWidth - row.at(-1).right,
+          bottom: Math.max(...row.map((card) => card.bottom)),
+        })),
+        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      };
+    });
+    expect(layout.rows.map(({ count }) => count)).toEqual(rowSizes);
+    for (const { left, right } of layout.rows) {
+      expect(Math.abs(left - right)).toBeLessThan(1);
+    }
+    expect(layout.overflow).toBe(false);
+    if (rowSizes.length === 1) {
+      expect(layout.rows[0].bottom).toBeLessThanOrEqual(height);
+    }
+  };
+
+  await page.goto("/");
+  const header = page.getByRole("banner");
+  await expect(header.getByRole("heading")).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("heading", { level: 1, name: "Projects" })).toBeAttached();
+  expect((await header.boundingBox()).height).toBeLessThanOrEqual(48);
+  await expect(cards).toHaveCount(4);
+  await checkLayout(1920, 1080, [4]);
+  await checkLayout(2560, 1440, [4]);
+  await checkLayout(1280, 720, [2, 2]);
+  await checkLayout(320, 720, [1, 1, 1, 1]);
+
+  showExtraProject = true;
+  await page.reload();
+  await expect(cards).toHaveCount(5);
+  await checkLayout(2560, 1440, [4, 1]);
+  await checkLayout(1280, 720, [2, 2, 1]);
+});
+
+test("the contact footer is reachable from the homepage and project pages", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-light", "Shared footer navigation");
+  const footer = page.getByRole("contentinfo");
+  const heading = footer.getByRole("heading", { name: "Get in touch" });
+  const email = footer.getByRole("link", { name: "artiom.diulgher@gmail.com" });
+  const grid = page.locator("#project-grid");
+  const shortcut = page.getByRole("link", { name: "Contact", exact: true });
+
+  for (const viewport of [
+    { width: 1920, height: 1080 },
+    { width: 2560, height: 1440 },
+    { width: 1280, height: 720 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/");
+    await expect(grid).toHaveAttribute("aria-busy", "false");
+    await expect(footer).not.toBeInViewport();
+    expect((await footer.boundingBox()).y).toBeGreaterThanOrEqual(viewport.height);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(footer).toBeInViewport({ ratio: 0.99 });
+  }
+  await expect(email).toHaveAttribute("href", "mailto:artiom.diulgher@gmail.com");
+  await expect(footer.getByRole("link", { name: "LinkedIn" })).toHaveAttribute("href", /linkedin\.com\/in\/artiom-diulgher\/?$/);
+  await expect(footer.getByRole("link", { name: "GitHub", exact: true })).toHaveAttribute("href", "https://github.com/GeneralTao2");
+  await expect(footer.getByRole("link", { name: "Taonity on GitHub" })).toHaveAttribute("href", "https://github.com/taonity");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(grid).toHaveAttribute("aria-busy", "false");
+  await expect(footer).not.toBeInViewport();
+  await shortcut.focus();
+  await page.keyboard.press("Enter");
+  await expect(footer).toBeInViewport({ ratio: 0.99 });
+  await expect(page.locator("html")).toHaveCSS("scroll-behavior", "auto");
+  await expect(heading).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(email).toBeFocused();
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(page.locator("html")).toHaveCSS("scroll-behavior", "smooth");
+
+  let releaseProjects;
+  const gate = new Promise((resolve) => { releaseProjects = resolve; });
+  await page.route("**/data/projects.json", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  try {
+    await page.reload();
+    await expect(grid).toHaveAttribute("aria-busy", "true");
+    releaseProjects();
+    await expect(grid).toHaveAttribute("aria-busy", "false");
+    await expect(footer).toBeInViewport({ ratio: 0.99 });
+  } finally {
+    releaseProjects();
+    await page.unroute("**/data/projects.json");
+  }
+
+  await page.clock.install();
+  await page.goto("/dist" + projectPath + "#summaries");
+  await expectBothScenes(page, "summaries");
+  await expect(footer).not.toBeInViewport();
+  await expect(shortcut).toHaveAttribute("href", "#contact");
+  await expect(email).toHaveAttribute("href", "mailto:artiom.diulgher@gmail.com");
+  const projectUrl = new URL(page.url());
+  projectUrl.hash = "contact";
+  await shortcut.click();
+  await expect(page).toHaveURL(projectUrl.href);
+  await expect(footer).toBeInViewport({ ratio: 0.99 });
+  await expect(page.locator("#toggle-autoplay")).toHaveAttribute("data-waiting", "true");
+  await page.clock.fastForward(8500);
+  await expect(page).toHaveURL(projectUrl.href);
+  await expectBothScenes(page, "summaries");
+
+  await page.goBack();
+  projectUrl.hash = "summaries";
+  await expect(page).toHaveURL(projectUrl.href);
+  await expect(footer).not.toBeInViewport();
+  await expect(page.locator("#toggle-autoplay")).toHaveAttribute("data-waiting", "false");
+});
+
 test("Fullstack Starter has its own screenshots and consistent project details", async ({ page }) => {
   await page.goto("/");
   const card = page.locator(".project-card").filter({ has: page.getByRole("heading", { name: "Fullstack Starter", exact: true }) });
   await expect(card).toBeVisible();
   const description = await card.locator(".project-card-content p").textContent();
-  const tags = await card.locator(".technology-list li").allTextContents();
+  const tags = await card.locator(".project-tags li").allTextContents();
+  expect(tags).toEqual([
+    "Kotlin",
+    "Spring Boot",
+    "TypeScript",
+    "Next.js",
+    "PostgreSQL",
+    "Google OAuth2",
+    "PostgreSQL backups",
+    "Grafana",
+    "GitHub Actions CI/CD",
+  ]);
   await expect(card.locator("img")).toHaveAttribute("src", /fullstack-starter\/.*\/phone\/admin\.png$/);
   await card.locator("a").click();
   await expect(page).toHaveURL(/\/projects\/fullstack-starter\/$/);
@@ -209,7 +367,7 @@ test("Fullstack Starter has its own screenshots and consistent project details",
   await expect(page.locator("#project-views")).toHaveAttribute("aria-busy", "false");
   await expect(page.getByRole("heading", { name: "Fullstack Starter", level: 1 })).toBeVisible();
   await expect(page.locator("#project-description")).toHaveText(description);
-  expect(await page.locator(".technology-list li").allTextContents()).toEqual(tags);
+  expect(await page.locator(".project-tags li").allTextContents()).toEqual(tags);
   await expect(page.locator(".scene-button")).toHaveCount(6);
   await expectBothScenes(page, "admin");
   await page.getByRole("button", { name: "Next view", exact: true }).click();
@@ -539,7 +697,7 @@ test("desktop height stays constant across every scene and shorter windows", asy
       })
       .toBe(true);
     expect(
-      await page.evaluate(() => document.documentElement.scrollHeight),
+      await page.locator(".project-layout").evaluate((node) => node.getBoundingClientRect().bottom),
     ).toBe(height);
   }
 });
@@ -689,6 +847,10 @@ test("both static pages work under a hosting subdirectory without API requests",
   ).toBeVisible();
   await page.locator('.project-card-link[href$="projects/sinair-llm-bot/"]').click();
   await expect(page).toHaveURL(/\/dist\/projects\/sinair-llm-bot\/$/);
+  await expect(page.getByRole("link", { name: "Built on Fullstack Starter", exact: true })).toHaveAttribute(
+    "href",
+    /\/dist\/projects\/fullstack-starter\/$/,
+  );
   await expect(page.locator(".device-view")).toHaveCount(2);
   await readyImages(page);
   await expect(page.locator(".desktop-scroll > img")).toHaveAttribute(
@@ -1192,35 +1354,148 @@ test("homepage cover state survives rapid theme switches and loading failures", 
   }
 });
 
-test("card intent warms screenshot metadata once without downloading previews", async ({ page }) => {
+test("card intent prepares only the selected project and refreshes it after a theme change", async ({ page }) => {
+  await page.goto("/");
+  const bot = page.locator('a[href$="/projects/sinair-llm-bot/"]');
+  const starter = page.locator('a[href$="/projects/fullstack-starter/"]');
+  const rules = page.locator('script[type="speculationrules"]');
+  await expect(rules).toHaveCount(0);
+  await bot.focus();
+  await expect(rules).toHaveCount(1);
+  await expect.poll(async () => JSON.parse(await rules.textContent()).prerender[0].urls)
+    .toEqual([new URL("projects/sinair-llm-bot/", page.url()).href]);
+  await starter.focus();
+  await expect.poll(async () => JSON.parse(await rules.textContent()).prerender[0].urls)
+    .toEqual([new URL("projects/fullstack-starter/", page.url()).href]);
+  await expect(rules).toHaveCount(1);
+  await page.evaluate(() => { window.oldPrerenderRules = document.querySelector('script[type="speculationrules"]'); });
+  await page.locator("#theme-toggle").click();
+  await expect.poll(() => page.evaluate(() => !!document.querySelector('script[type="speculationrules"]') &&
+    document.querySelector('script[type="speculationrules"]') !== window.oldPrerenderRules)).toBe(true);
+  await expect(rules).toHaveCount(1);
+});
+
+test("unsupported browsers keep normal project navigation", async ({ page }) => {
+  await page.addInitScript(() => {
+    const supports = HTMLScriptElement.supports.bind(HTMLScriptElement);
+    HTMLScriptElement.supports = (type) => type === "speculationrules" ? false : supports(type);
+  });
+  await page.goto("/");
+  const link = page.locator('a[href$="/projects/sinair-llm-bot/"]');
+  await link.focus();
+  await expect(page.locator('script[type="speculationrules"]')).toHaveCount(0);
+  await link.click();
+  await expect(page).toHaveURL(/\/projects\/sinair-llm-bot\/$/);
+  await expect(page.locator("#project-views")).toHaveAttribute("aria-busy", "false");
+  await expectBothScenes(page, "messages");
+});
+
+test("card intent prioritizes first-slide prefetch after homepage covers finish", async ({ page }) => {
   const metadata = [];
   const requests = [];
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route(/\/phone\/outbound\.png$/, async (route) => {
+    await gate;
+    await route.continue();
+  });
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
     if (path.startsWith("/data/screenshots/")) metadata.push(path);
     if (/\/messages@\d+\.png$/.test(path)) requests.push(path);
   });
-  await page.goto("/");
-  const link = page.locator('a[href$="/projects/sinair-llm-bot/"]');
-  await expect(link).toBeVisible();
-  expect(metadata).toHaveLength(0);
-  const loaded = page.waitForResponse("**/data/screenshots/sinair-llm-bot.json");
-  await link.focus();
-  expect((await loaded).ok()).toBe(true);
-  await link.blur();
-  await link.focus();
-  expect(metadata).toEqual(["/data/screenshots/sinair-llm-bot.json"]);
-  expect(requests).toHaveLength(0);
-  await link.click();
-  await expect(page.locator("#project-views")).toHaveAttribute("aria-busy", "false");
-  await expectBothScenes(page, "messages");
+  try {
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    const link = page.locator('a[href$="/projects/gentool-data-viewer/"]');
+    await expect(link).toBeVisible();
+    await link.focus();
+    await link.dispatchEvent("pointerenter");
+    expect(metadata).toHaveLength(0);
+    expect(requests).toHaveLength(0);
+    release();
+    await expect.poll(() => metadata.length).toBe(4);
+    expect(metadata[0]).toBe("/data/screenshots/gentool-data-viewer.json");
+    await link.blur();
+    await link.focus();
+    expect(metadata.filter((path) => path.endsWith("gentool-data-viewer.json"))).toHaveLength(1);
+    await link.click();
+    await expect(page.locator("#project-views")).toHaveAttribute("aria-busy", "false");
+    await expectBothScenes(page, "players");
+  } finally {
+    release();
+  }
 });
 
-test("data saving connections skip speculative screenshot downloads", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-light", "Shared connection policy");
+test("homepage prefetches first slides in the active theme and navigation reuses cached images", async ({ page, request }, testInfo) => {
+  const colorScheme = testInfo.project.use.colorScheme;
+  const projects = await (await request.get("/data/projects.json")).json();
+  const allowed = new Set();
+  for (const project of projects) {
+    const screenshots = await (await request.get(`/data/screenshots/${project.id}.json`)).json();
+    for (const format of ["desktop", "phone"]) {
+      const scene = screenshots.scenes[colorScheme][format][0];
+      for (const source of [...(scene.previews || []), scene]) {
+        if (source.width <= (scene.cssWidth || scene.width) * 2)
+          allowed.add("/" + source.src);
+      }
+    }
+  }
   await page.addInitScript(() => {
-    Object.defineProperty(navigator, "connection", { value: { saveData: true, effectiveType: "4g" } });
+    window.prefetches = [];
+    const originalFetch = window.fetch;
+    window.fetch = function (input, options) {
+      const path = new URL(input, location.href).pathname;
+      if (path.startsWith("/assets/projects/")) {
+        const entry = {
+          path,
+          complete: false,
+          ready: document.readyState,
+          coversReady: [...document.querySelectorAll(".project-cover")].every((cover) => cover.dataset.status === "ready"),
+        };
+        window.prefetches.push(entry);
+        return originalFetch.call(this, input, options).then((response) => {
+          response.clone().arrayBuffer().then(() => { entry.complete = true; });
+          return response;
+        });
+      }
+      return originalFetch.call(this, input, options);
+    };
   });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => window.prefetches.filter((entry) => entry.complete).length)).toBe(5);
+  const prefetched = await page.evaluate(() => window.prefetches);
+  expect(prefetched).toHaveLength(5);
+  expect(new Set(prefetched.map((entry) => entry.path)).size).toBe(5);
+  for (const entry of prefetched) {
+    expect(allowed.has(entry.path)).toBe(true);
+    expect(entry.ready).toBe("complete");
+    expect(entry.coversReady).toBe(true);
+  }
+  await page.locator('a[href$="/projects/sinair-llm-bot/"]').click();
+  await expect(page.locator("#project-views")).toHaveAttribute("aria-busy", "false");
+  await expectBothScenes(page, "messages");
+  const resources = await page.locator(".device-scroll > img").evaluateAll((images) => images.map((image) => {
+    const resource = performance.getEntriesByName(image.currentSrc).at(-1);
+    return { src: new URL(image.currentSrc).pathname, transfer: resource.transferSize, bytes: resource.decodedBodySize };
+  }));
+  for (const resource of resources) {
+    expect(prefetched.some((entry) => entry.path === resource.src)).toBe(true);
+    expect(resource.transfer).toBe(0);
+    expect(resource.bytes).toBeGreaterThan(0);
+  }
+});
+
+for (const connection of [
+  { saveData: true, effectiveType: "4g" },
+  { saveData: false, effectiveType: "3g" },
+  { saveData: false, effectiveType: "2g" },
+  { saveData: false, effectiveType: "slow-2g" },
+]) {
+test(`data saving connections skip speculative screenshot downloads (${connection.saveData ? "Save-Data" : connection.effectiveType})`, async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-light", "Shared connection policy");
+  await page.addInitScript((value) => {
+    Object.defineProperty(navigator, "connection", { value });
+  }, connection);
   const previews = [];
   page.on("request", (request) => {
     if (/\/data\/screenshots\//.test(request.url())) previews.push(request.url());
@@ -1231,9 +1506,109 @@ test("data saving connections skip speculative screenshot downloads", async ({ p
   await link.dispatchEvent("pointerenter");
   await link.dispatchEvent("pointerdown");
   expect(previews).toHaveLength(0);
+  await expect(page.locator('script[type="speculationrules"]')).toHaveCount(0);
   await link.click();
   await expect(page.locator("#project-views")).toHaveAttribute("aria-busy", "false");
   await expectBothScenes(page, "messages");
+});
+}
+
+test("background prefetch follows theme changes and retries a failed first slide", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-light", "Shared prefetch recovery");
+  let attempts = 0;
+  const metadata = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/data/screenshots/")) metadata.push(request.url());
+  });
+  await page.route(/\/light\/desktop\/messages@\d+\.png$/, async (route) => {
+    attempts++;
+    if (attempts === 1) await route.abort();
+    else await route.continue();
+  });
+  await page.goto("/");
+  await expect.poll(() => metadata.length).toBe(4);
+  await expect.poll(() => attempts).toBe(1);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.locator("#theme-toggle").click();
+  await expect.poll(() => metadata.length).toBe(8);
+  await expect.poll(() => page.evaluate(() => {
+    const remembered = JSON.parse(sessionStorage.getItem("portfolio-warmed-images") || "[]");
+    return remembered.some((src) => /\/dark\/desktop\/messages@\d+\.png$/.test(src));
+  })).toBe(true);
+  await page.locator("#theme-toggle").click();
+  await expect.poll(() => attempts).toBe(2);
+  await page.locator('a[href$="/projects/sinair-llm-bot/"]').click();
+  await expect(page.locator("#project-views")).toHaveAttribute("aria-busy", "false");
+  await expectBothScenes(page, "messages");
+});
+
+test("project loading keeps image areas plain and indicates loading in the controls", async ({ page }, testInfo) => {
+  const reducedMotion = testInfo.project.use.colorScheme === "light";
+  await page.emulateMedia({ reducedMotion: reducedMotion ? "reduce" : "no-preference" });
+  for (const project of ["sinair-llm-bot", "fullstack-starter", "gentool-data-viewer", "artist-insight"]) {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const pattern = /\/assets\/projects\/.*\.png$/;
+    await page.route(pattern, async (route) => {
+      await gate;
+      await route.continue();
+    });
+    try {
+      await page.goto(`/projects/${project}/`, { waitUntil: "domcontentloaded" });
+      const gallery = page.locator("#project-views");
+      const frames = page.locator(".device-scroll");
+      await expect(frames).toHaveCount(2);
+      await expect(gallery).toHaveAttribute("aria-busy", "true");
+      await expect(page.locator(".loading-message")).toHaveCSS("clip-path", "inset(50%)");
+      const counter = page.locator("#scene-counter");
+      await expect(counter).toHaveCSS("content", '""', { pseudo: "after" });
+      await expect(counter).toHaveCSS("animation-name", reducedMotion ? "none" : "gallery-loading", { pseudo: "after" });
+      const before = await frames.evaluateAll((nodes) => nodes.map((node) => {
+        const placeholder = getComputedStyle(node, "::before");
+        return {
+          backgroundImage: getComputedStyle(node).backgroundImage,
+          backgroundColor: getComputedStyle(node).backgroundColor,
+          before: placeholder.content,
+          content: getComputedStyle(node, "::after").content,
+          bounds: node.getBoundingClientRect().toJSON(),
+        };
+      }));
+      for (const frame of before) {
+        expect(frame.backgroundImage).toBe("none");
+        expect(frame.backgroundColor).toBe(before[0].backgroundColor);
+        expect(frame.before).toBe("none");
+        expect(frame.content).toBe("none");
+      }
+      if (project === "sinair-llm-bot")
+        await page.screenshot({ path: testInfo.outputPath("plain-loading.png") });
+      release();
+      await expect(gallery).toHaveAttribute("aria-busy", "false");
+      await expect(counter).toHaveCSS("content", "none", { pseudo: "after" });
+      for (const [index, frame] of (await frames.all()).entries()) {
+        await expect(frame).toHaveCSS("content", "none", { pseudo: "before" });
+        expect(await frame.evaluate((node) => node.getBoundingClientRect().toJSON())).toEqual(before[index].bounds);
+        expect(await frame.locator("img").evaluate((image) => image.complete && image.naturalWidth > 0)).toBe(true);
+      }
+      await expect(page.locator(".device-view[aria-busy='true']")).toHaveCount(0);
+      await expect(page.locator(".loading-message")).toHaveText("Screenshots loaded.");
+      await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+    } finally {
+      release();
+      await page.unroute(pattern);
+    }
+  }
+});
+
+test("failed screenshot loads show an error and allow selecting another view", async ({ page }) => {
+  await page.route(/\/(light|dark)\/(desktop|phone)\/messages(?:@\d+)?\.png$/, (route) => route.abort());
+  await page.goto(projectPath);
+  await expect(page.locator("#gallery-status")).toBeVisible();
+  await expect(page.locator("#gallery-status")).toHaveText("This view could not be loaded.");
+  await expect(page.locator("#project-views")).toHaveAttribute("aria-busy", "false");
+  await expect(page.locator(".loading-message")).toBeEmpty();
+  await page.getByRole("button", { name: "Pipelines", exact: true }).click();
+  await expectBothScenes(page, "pipelines");
+  await expect(page.locator("#gallery-status")).toBeHidden();
 });
 
 test("the first screenshot pair appears at its final size", async ({ page }, testInfo) => {

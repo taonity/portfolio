@@ -22,7 +22,7 @@ npm run import:screenshots -- /path/to/capture-directory sinair-llm-bot
 
 ## Add or edit a project
 
-1. Edit [data/projects.json](data/projects.json) for the description, tags, links, cover scene, and capture source.
+1. Edit [data/projects.json](data/projects.json) for the description, tags, links, cover scene, and capture source. Set `basedOn` to the ID of another portfolio project to show it as the foundation, then use `tags` for what this project adds.
 2. Add `projects/<project-id>/index.html`, following the [existing project page](projects/sinair-llm-bot/index.html).
 3. Set up [demo-screenshots](https://github.com/taonity/demo-screenshots) in the project repository and publish a capture bundle before syncing.
 

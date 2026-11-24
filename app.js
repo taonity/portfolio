@@ -21,7 +21,15 @@ const state = {
   expandedFormat: null,
   expandedRevision: 0,
   expandedImages: new Map(),
-  projectWarmups: new Set(),
+  projectWarmups: new Map(),
+  warmImages: new Map(),
+  warmedSources: readWarmedSources(),
+  homepageReady: false,
+  homepageWarmupRevision: 0,
+  projectIntents: new Set(),
+  prerenderIntent: null,
+  prerenderTimer: null,
+  prerenderRules: null,
 };
 
 const slideInterval = 8000;
@@ -54,14 +62,17 @@ function scheduleSlide() {
     state.autoplay ? "Pause slideshow" : "Play slideshow",
   );
   button.setAttribute("aria-pressed", String(!state.autoplay));
-  button.dataset.waiting = String(state.holds.size > 0);
+  const waiting = document.prerendering || state.holds.size > 0 || location.hash === "#contact";
+  button.dataset.waiting = String(waiting);
   if (
     state.autoplay &&
     state.initialized &&
     !state.requestedScene &&
-    state.holds.size === 0
+    !waiting
   ) {
-    state.timer = setTimeout(() => move(1), slideInterval);
+    state.timer = setTimeout(() => {
+      if (location.hash !== "#contact") move(1);
+    }, slideInterval);
   }
 }
 
@@ -102,19 +113,51 @@ async function loadJson(path) {
   return response.json();
 }
 
-function previewSource(scene, format) {
-  const physicalWidth =
-    state.devices.get(format).scroll.clientWidth * devicePixelRatio;
+function readWarmedSources() {
+  try {
+    return new Set(JSON.parse(sessionStorage.getItem("portfolio-warmed-images") || "[]"));
+  } catch {
+    return new Set();
+  }
+}
+
+function rememberWarmSource(src) {
+  state.warmedSources.add(asset(src));
+  try {
+    sessionStorage.setItem("portfolio-warmed-images", JSON.stringify([...state.warmedSources]));
+  } catch {}
+}
+
+function choosePreviewSource(scene, physicalWidth) {
   const preferredWidth = Math.min(
     physicalWidth * 2,
     logicalSize(scene).width * 2,
   );
   const requiredWidth = Math.ceil(Math.max(physicalWidth, preferredWidth));
-  return (
-    [...(scene.previews || []), scene].find(
-      (source) => source.width >= requiredWidth,
-    ) || scene
+  const sources = [...(scene.previews || []), scene];
+  return sources.find((source) => source.width >= requiredWidth && state.warmedSources.has(asset(source.src))) ||
+    sources.find((source) => source.width >= requiredWidth) || scene;
+}
+
+function previewSource(scene, format) {
+  return choosePreviewSource(
+    scene,
+    state.devices.get(format).scroll.clientWidth * devicePixelRatio,
   );
+}
+
+function readyPreview(image) {
+  if (!document.prerendering) return image.decode();
+  // A hidden prerender can defer decode() until activation. Put loaded images
+  // into the prepared layout and let synchronous decoding complete its first paint.
+  return new Promise((resolve, reject) => {
+    const loaded = () => image.naturalWidth ? resolve() : reject(new Error("Image could not be loaded"));
+    if (image.complete) loaded();
+    else {
+      image.addEventListener("load", loaded, { once: true });
+      image.addEventListener("error", () => reject(new Error("Image could not be loaded")), { once: true });
+    }
+  });
 }
 
 function preparePreview(
@@ -130,12 +173,11 @@ function preparePreview(
   }
   const image = new Image();
   image.draggable = false;
-  image.decoding = "async";
+  image.decoding = document.prerendering ? "sync" : "async";
   image.fetchPriority = priority;
   setImage(image, scene, source);
   const entry = { image, promise: null };
-  entry.promise = image
-    .decode()
+  entry.promise = readyPreview(image)
     .then(() => image)
     .catch((error) => {
       if (state.previews.get(source.src) === entry)
@@ -169,6 +211,7 @@ function prunePreviews() {
 
 function warmNearbyPreviews(delay) {
   clearTimeout(state.prefetchTimer);
+  if (document.prerendering) return;
   const revision = state.revision;
   state.prefetchTimer = setTimeout(async () => {
     const list = scenes("desktop");
@@ -224,14 +267,7 @@ function displayPreview(device, image, scene, format, animate, resetScroll) {
     state.project.title + " — " + scene.label + ", " + format + " view";
   if (image.parentElement !== device.scroll) device.scroll.append(image);
   device.image = image;
-  if (!device.root.classList.contains("preview-ready")) {
-    device.root.classList.add("preview-ready");
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-      image.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: 160,
-        easing: "ease-out",
-      });
-  }
+  device.root.setAttribute("aria-busy", "false");
   device.root.dataset.scene = scene.id;
   device.scroll.scrollTop = resetScroll ? 0 : scrollTop;
   if (outgoing) {
@@ -284,6 +320,7 @@ function makeDevice(format) {
   const root = element("section", "device-view " + format + "-view");
   root.dataset.format = format;
   root.setAttribute("aria-label", name + " preview");
+  root.setAttribute("aria-busy", "true");
   const { shell, screen } = makeDeviceShell(format);
   const scroll = element("div", "device-scroll " + format + "-scroll");
   scroll.tabIndex = 0;
@@ -353,6 +390,12 @@ async function selectScene(id, updateUrl = true, options = {}) {
     format,
     scene: scenes(format).find((item) => item.id === selected.id),
   }));
+  if (!state.initialized) {
+    document.querySelector(".loading-message").textContent = "Loading screenshots…";
+    for (const { root } of state.devices.values()) {
+      root.setAttribute("aria-busy", "true");
+    }
+  }
   let images;
   try {
     images = await Promise.all(
@@ -374,13 +417,17 @@ async function selectScene(id, updateUrl = true, options = {}) {
   } catch {
     if (revision === state.revision) {
       state.requestedScene = null;
-      if (state.scene) history.replaceState(null, "", "#" + state.scene);
+      if (state.scene && location.hash !== "#contact")
+        history.replaceState(null, "", "#" + state.scene);
       document
         .querySelector("#project-views")
         .setAttribute("aria-busy", "false");
       const status = document.querySelector("#gallery-status");
       status.textContent = "This view could not be loaded.";
       status.hidden = false;
+      document.querySelector(".loading-message").textContent = "";
+      for (const { root } of state.devices.values())
+        root.setAttribute("aria-busy", "false");
       scheduleSlide();
     }
     return;
@@ -429,6 +476,7 @@ async function selectScene(id, updateUrl = true, options = {}) {
     state.navigation.go(index);
   if (state.expandedFormat) updateExpanded();
   state.initialized = true;
+  document.querySelector(".loading-message").textContent = "Screenshots loaded.";
   document.querySelector("#project-views").setAttribute("aria-busy", "false");
   scheduleSlide();
   prunePreviews();
@@ -557,7 +605,8 @@ function openExpanded(format) {
   if (state.requestedScene) {
     state.revision++;
     state.requestedScene = null;
-    history.replaceState(null, "", "#" + state.scene);
+    if (location.hash !== "#contact")
+      history.replaceState(null, "", "#" + state.scene);
     document.querySelector("#project-views").setAttribute("aria-busy", "false");
   }
   state.expandedFormat = format;
@@ -565,20 +614,36 @@ function openExpanded(format) {
   updateExpanded();
 }
 
-function showProject(project, screenshotData) {
+function projectTagItems(project, projects, { linkBase = false } = {}) {
+  const tags = project.tags.map((tag) => element("li", "", tag));
+  const base = projects.find((item) => item.id === project.basedOn);
+  if (!base) return tags;
+
+  const label = `Built on ${base.title}`;
+  const baseTag = element("li");
+  if (linkBase) {
+    const link = element("a", "", label);
+    link.href = asset(`projects/${base.id}/`);
+    baseTag.append(link);
+  } else {
+    baseTag.textContent = label;
+  }
+  return [baseTag, ...tags];
+}
+
+function showProject(project, screenshotData, projects) {
   state.project = project;
   state.screenshots = screenshotData;
   document.querySelector("#project-title").textContent = project.title;
   document.querySelector("#project-description").textContent = project.description;
   document.querySelector('meta[name="description"]').content = project.description;
-  document.querySelector(".technology-list").replaceChildren(
-    ...project.tags.map((tag) => element("li", "", tag)),
+  document.querySelector(".project-tags").replaceChildren(
+    ...projectTagItems(project, projects, { linkBase: true }),
   );
   document.querySelector("#project-source").href = project.repository;
   document.querySelector("#project-live").href = project.liveUrl;
   document.querySelector("#project-availability").textContent = project.availability;
   const gallery = document.querySelector("#project-views");
-  gallery.querySelector(".loading-message").remove();
   gallery.prepend(makeDevice("desktop"), makeDevice("phone"));
   const navigation = document.querySelector("#scene-navigation");
   const options = element("ul", "scene-options splide__list");
@@ -699,6 +764,12 @@ function showProject(project, screenshotData) {
   document.addEventListener("visibilitychange", () =>
     holdSlide("hidden", document.hidden),
   );
+  window.addEventListener("hashchange", scheduleSlide);
+  document.addEventListener("prerenderingchange", () => {
+    sizeDevices();
+    scheduleSlide();
+    warmNearbyPreviews(0);
+  }, { once: true });
   new ResizeObserver(sizeDevices).observe(document.querySelector("main"));
   window.addEventListener("resize", () => {
     sizeDevices();
@@ -832,14 +903,105 @@ function coverSource(project, colorScheme) {
   );
 }
 
-function warmProject(project) {
+function canWarmProjects() {
   const connection = navigator.connection;
-  if (connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType || "")) return;
-  if (state.projectWarmups.has(project.id)) return;
-  state.projectWarmups.add(project.id);
-  loadJson("data/screenshots/" + project.id + ".json").catch(() =>
-    state.projectWarmups.delete(project.id),
-  );
+  return document.visibilityState !== "hidden" && !connection?.saveData &&
+    !/^(slow-2g|2g|3g)$/.test(connection?.effectiveType || "");
+}
+
+function cancelProjectPrerender() {
+  clearTimeout(state.prerenderTimer);
+  state.prerenderRules?.remove();
+  state.prerenderRules = null;
+}
+
+function prepareProjectNavigation(project) {
+  state.prerenderIntent = project;
+  warmProject(project);
+  if (!state.homepageReady || !canWarmProjects() ||
+      !HTMLScriptElement.supports?.("speculationrules")) return;
+  const url = asset(`projects/${project.id}/`);
+  if (state.prerenderRules?.dataset.url === url) return;
+  cancelProjectPrerender();
+  state.prerenderTimer = setTimeout(() => {
+    if (!canWarmProjects()) return;
+    const rules = element("script");
+    rules.type = "speculationrules";
+    rules.dataset.url = url;
+    rules.textContent = JSON.stringify({
+      prerender: [{ source: "list", urls: [url], eagerness: "immediate" }],
+    });
+    state.prerenderRules = rules;
+    document.head.append(rules);
+  }, 60);
+}
+
+function warmImage(source) {
+  if (state.warmedSources.has(asset(source.src))) return Promise.resolve();
+  if (state.warmImages.has(source.src)) return state.warmImages.get(source.src);
+  const pending = fetch(asset(source.src), { priority: "low" })
+    .then(async (response) => {
+      if (!response.ok) throw new Error("Image prefetch failed");
+      await response.arrayBuffer();
+      rememberWarmSource(source.src);
+    })
+    .catch((error) => {
+      state.warmImages.delete(source.src);
+      throw error;
+    });
+  state.warmImages.set(source.src, pending);
+  return pending;
+}
+
+function warmProject(project, intent = true) {
+  if (!canWarmProjects()) return Promise.resolve();
+  if (!state.homepageReady) {
+    if (intent) state.projectIntents.add(project.id);
+    return Promise.resolve();
+  }
+  const colorScheme = theme();
+  const key = project.id + ":" + colorScheme;
+  if (state.projectWarmups.has(key)) return state.projectWarmups.get(key);
+  const pending = loadJson("data/screenshots/" + project.id + ".json")
+    .then(async (screenshots) => {
+      if (colorScheme !== theme() || !canWarmProjects()) {
+        state.projectWarmups.delete(key);
+        return;
+      }
+      const narrow = matchMedia("(max-width: 760px)").matches;
+      await Promise.all(["desktop", "phone"].map((format) => {
+        const scene = screenshots.scenes[colorScheme][format][0];
+        // Prefetch display previews, reserving larger originals for the viewer.
+        const width = narrow ? innerWidth * (format === "phone" ? 0.43 : 0.57) :
+          format === "phone" ? screenshots.viewports.phone.width : innerWidth;
+        const physicalWidth = Math.min(width * devicePixelRatio, logicalSize(scene).width * 2);
+        return warmImage(choosePreviewSource(scene, physicalWidth));
+      }));
+    })
+    .catch(() => state.projectWarmups.delete(key));
+  state.projectWarmups.set(key, pending);
+  return pending;
+}
+
+async function warmHomepageProjects() {
+  const revision = ++state.homepageWarmupRevision;
+  state.homepageReady = false;
+  await Promise.allSettled(state.cards.map((card) => card.ready));
+  if (document.readyState !== "complete")
+    await new Promise((resolve) => window.addEventListener("load", resolve, { once: true }));
+  await new Promise((resolve) => {
+    if ("requestIdleCallback" in window) requestIdleCallback(resolve, { timeout: 1500 });
+    else setTimeout(resolve, 200);
+  });
+  if (revision !== state.homepageWarmupRevision || !canWarmProjects()) return;
+  state.homepageReady = true;
+  if (state.prerenderIntent) prepareProjectNavigation(state.prerenderIntent);
+  const ordered = [...state.cards].sort((a, b) =>
+    Number(state.projectIntents.has(b.project.id)) - Number(state.projectIntents.has(a.project.id)));
+  for (const { project } of ordered) {
+    if (revision !== state.homepageWarmupRevision || !canWarmProjects()) return;
+    await warmProject(project, false);
+  }
 }
 
 async function loadCover(card) {
@@ -858,6 +1020,7 @@ async function loadCover(card) {
     return;
   }
   if (revision !== card.revision) return;
+  rememberWarmSource(`assets/projects/${card.project.id}/${colorScheme}/${card.project.cover.format}/${card.project.cover.scene}.png`);
   card.cover.dataset.status = "ready";
   card.cover.setAttribute("aria-busy", "false");
 }
@@ -867,9 +1030,9 @@ function showIndex(projects) {
     const card = element("article", "project-card");
     const link = element("a", "project-card-link");
     link.href = asset("projects/" + project.id + "/");
-    link.addEventListener("pointerenter", () => warmProject(project));
-    link.addEventListener("focusin", () => warmProject(project));
-    link.addEventListener("pointerdown", () => warmProject(project), { passive: true });
+    link.addEventListener("pointerenter", () => prepareProjectNavigation(project));
+    link.addEventListener("focusin", () => prepareProjectNavigation(project));
+    link.addEventListener("pointerdown", () => prepareProjectNavigation(project), { passive: true });
     const cover = element("div", "project-cover");
     const coverScreen = element("div", "project-cover-screen");
     const coverContent = element("div", "project-cover-content");
@@ -882,9 +1045,9 @@ function showIndex(projects) {
     cover.append(coverScreen);
     const content = element("div", "project-card-content");
     const heading = element("h2", "", project.title);
-    const tags = element("ul", "technology-list");
-    tags.setAttribute("aria-label", "Technologies");
-    tags.append(...project.tags.map((tag) => element("li", "", tag)));
+    const tags = element("ul", "project-tags");
+    tags.setAttribute("aria-label", "Project tags");
+    tags.append(...projectTagItems(project, projects));
     content.append(heading, tags, element("p", "", project.description));
     const bottom = element("div", "project-card-bottom");
     bottom.append(
@@ -895,11 +1058,19 @@ function showIndex(projects) {
     card.append(link);
     const cardState = { project, image, cover, revision: 0 };
     state.cards.push(cardState);
-    loadCover(cardState);
+    cardState.ready = loadCover(cardState);
     return card;
   });
   document.querySelector("#project-grid").replaceChildren(...cards);
   document.querySelector("#project-grid").setAttribute("aria-busy", "false");
+  warmHomepageProjects();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") warmHomepageProjects();
+  });
+  // The cards can push the contact heading out of view after fragment navigation.
+  if (location.hash === "#contact") {
+    document.querySelector("#contact").scrollIntoView({ behavior: "instant" });
+  }
 }
 
 const toggle = document.querySelector("#theme-toggle");
@@ -910,6 +1081,7 @@ function updateThemeLabel() {
   toggle.title = label;
 }
 toggle.addEventListener("click", () => {
+  cancelProjectPrerender();
   document.documentElement.dataset.theme =
     theme() === "dark" ? "light" : "dark";
   try {
@@ -918,7 +1090,8 @@ toggle.addEventListener("click", () => {
   updateThemeLabel();
   if (state.screenshots)
     selectScene(state.requestedScene || state.scene, false);
-  for (const card of state.cards) loadCover(card);
+  for (const card of state.cards) card.ready = loadCover(card);
+  if (state.cards.length) warmHomepageProjects();
 });
 updateThemeLabel();
 
@@ -937,7 +1110,7 @@ async function start() {
       (item) => item.id === document.body.dataset.project,
     );
     if (!project) throw new Error("This project could not be found.");
-    showProject(project, screenshotData);
+    showProject(project, screenshotData, projects);
   } catch (error) {
     const container =
       document.querySelector("#project-views") ||
