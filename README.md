@@ -46,4 +46,5 @@ The [Pages workflow](.github/workflows/pages.yml) deploys on pushes to `main` an
 npx playwright install --with-deps chromium
 npm test
 npm run test:sync
+npm run test:deploy
 ```

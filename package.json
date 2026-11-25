@@ -9,6 +9,7 @@
     "import:screenshots": "node scripts/import-screenshots.mjs",
     "sync:screenshots": "python3 scripts/sync-screenshots.py",
     "test:sync": "python3 -m unittest discover -s tests -p '*_test.py'",
+    "test:deploy": "node --test tests/pages-artifact_test.mjs",
     "test": "playwright test"
   },
   "devDependencies": {

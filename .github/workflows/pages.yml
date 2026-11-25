@@ -16,6 +16,9 @@ concurrency:
   group: portfolio-pages
   cancel-in-progress: false
 
+env:
+  PAGES_ARTIFACT_NAME: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+
 jobs:
   deploy:
     runs-on: ubuntu-24.04
@@ -51,17 +54,36 @@ jobs:
         if: steps.captures.outputs.build_required == 'true'
         run: |
           npm run test:sync
+          npm run test:deploy
           npx --no-install playwright install --with-deps chromium
           npm test
       - uses: actions/configure-pages@v5
         if: steps.captures.outputs.build_required == 'true'
       - uses: actions/upload-pages-artifact@v3
         if: steps.captures.outputs.build_required == 'true'
+        id: pages-artifact
         with:
+          name: ${{ env.PAGES_ARTIFACT_NAME }}
           path: dist
+      - name: Wait for uploaded Pages artifact to become visible
+        if: steps.captures.outputs.build_required == 'true'
+        uses: actions/github-script@v8
+        timeout-minutes: 3
+        env:
+          PAGES_ARTIFACT_ID: ${{ steps.pages-artifact.outputs.artifact_id }}
+        with:
+          script: |
+            const { waitForPagesArtifact } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/wait-for-pages-artifact.mjs`);
+            await waitForPagesArtifact({
+              name: process.env.PAGES_ARTIFACT_NAME,
+              id: process.env.PAGES_ARTIFACT_ID,
+              log: core.info,
+            });
       - uses: actions/deploy-pages@v4
         if: steps.captures.outputs.build_required == 'true'
         id: deployment
+        with:
+          artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}
       - name: Remember successfully deployed captures
         if: steps.captures.outputs.build_required == 'true'
         run: cp data/capture-state.json .capture-cache/deployed.json
