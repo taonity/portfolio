@@ -1,5 +1,6 @@
 const icons =
   '<svg viewBox="0 0 12 10" aria-hidden="true"><path d="M1 8V6m3 2V4m3 4V2m3 6V0" stroke="currentColor" stroke-width="1.6"/></svg><svg viewBox="0 0 15 8" aria-hidden="true"><rect x=".5" y=".5" width="12" height="7" rx="1.2" fill="none" stroke="currentColor"/><rect x="2" y="2" width="9" height="4" rx=".4" fill="currentColor"/><path d="M14 2.5v3" stroke="currentColor"/></svg>';
+const mobileViewport = matchMedia("(max-width: 760px), (max-width: 1100px) and (hover: none) and (pointer: coarse)");
 const state = {
   project: null,
   screenshots: null,
@@ -8,7 +9,7 @@ const state = {
   cards: [],
   revision: 0,
   initialized: false,
-  autoplay: !matchMedia("(prefers-reduced-motion: reduce)").matches,
+  autoplay: !mobileViewport.matches && !matchMedia("(prefers-reduced-motion: reduce)").matches,
   holds: new Set(),
   timer: null,
   interactionTimer: null,
@@ -21,6 +22,9 @@ const state = {
   expandedFormat: null,
   expandedRevision: 0,
   expandedImages: new Map(),
+  mobileFormat: "phone",
+  expandedZoom: null,
+  expandedTrigger: null,
   projectWarmups: new Map(),
   warmImages: new Map(),
   warmedSources: readWarmedSources(),
@@ -140,9 +144,10 @@ function choosePreviewSource(scene, physicalWidth) {
 }
 
 function previewSource(scene, format) {
+  const device = state.devices.get(format);
   return choosePreviewSource(
     scene,
-    state.devices.get(format).scroll.clientWidth * devicePixelRatio,
+    (device.scroll.clientWidth || device.previewWidth || 0) * devicePixelRatio,
   );
 }
 
@@ -376,6 +381,77 @@ function navigateKeys(event) {
   move(event.key === "ArrowRight" ? 1 : -1);
 }
 
+function makeMobileGalleryControls() {
+  const toolbar = element("div", "mobile-gallery-toolbar");
+  const selector = element("div", "device-selector");
+  selector.setAttribute("role", "group");
+  selector.setAttribute("aria-label", "Screenshot device");
+  for (const format of ["phone", "desktop"]) {
+    const button = element("button", "device-option", format === "phone" ? "Phone" : "Desktop");
+    button.type = "button";
+    button.dataset.device = format;
+    button.setAttribute("aria-pressed", String(format === state.mobileFormat));
+    button.addEventListener("click", () => {
+      state.mobileFormat = format;
+      document.querySelector("#project-views").dataset.device = format;
+      selector.querySelectorAll("button").forEach((option) =>
+        option.setAttribute("aria-pressed", String(option.dataset.device === format)));
+      sizeDevices();
+    });
+    selector.append(button);
+  }
+  const expand = element("button", "preview-expand", "Expand ↗");
+  expand.type = "button";
+  expand.setAttribute("aria-haspopup", "dialog");
+  expand.addEventListener("click", () => openExpanded(state.mobileFormat, expand));
+  toolbar.append(selector, expand);
+  return toolbar;
+}
+
+function makeMobileZoomControls() {
+  const controls = element("div", "mobile-zoom-controls");
+  controls.setAttribute("role", "group");
+  controls.setAttribute("aria-label", "Image zoom");
+  const output = element("span", "zoom-level");
+  output.setAttribute("aria-live", "polite");
+  for (const [label, text, delta] of [["Zoom out", "−", -0.5], ["Zoom in", "+", 0.5], ["Fit image", "Fit", 0]]) {
+    const button = element("button", "zoom-button", text);
+    button.type = "button";
+    button.setAttribute("aria-label", label);
+    button.dataset.zoom = String(delta);
+    button.addEventListener("click", () => {
+      state.expandedZoom = delta ? Math.max(1, Math.min(4, state.expandedZoom + delta)) : 1;
+      sizeMobileExpanded(true);
+    });
+    controls.append(button);
+    if (delta === -0.5) controls.append(output);
+  }
+  return controls;
+}
+
+function sizeMobileExpanded(preserveCenter = false) {
+  const dialog = document.querySelector("#expanded-view");
+  const region = dialog.querySelector(".expanded-image-region");
+  const image = region?.querySelector("img");
+  if (!image || !dialog.open) return;
+  const previousWidth = image.getBoundingClientRect().width;
+  const fitWidth = region.clientWidth;
+  const scene = scenes(state.expandedFormat).find((item) => item.id === state.scene);
+  state.expandedZoom ??= state.expandedFormat === "desktop" ? Math.max(1, Math.min(3, logicalSize(scene).width / fitWidth)) : 1;
+  const width = fitWidth * state.expandedZoom;
+  const centerX = (region.scrollLeft + region.clientWidth / 2) / previousWidth;
+  const centerY = (region.scrollTop + region.clientHeight / 2) / previousWidth;
+  image.style.width = width + "px";
+  image.style.maxWidth = "none";
+  if (preserveCenter && previousWidth) {
+    region.scrollLeft = centerX * width - region.clientWidth / 2;
+    region.scrollTop = centerY * width - region.clientHeight / 2;
+  }
+  dialog.querySelector(".zoom-level").textContent = Math.round(state.expandedZoom * 100) + "%";
+  dialog.querySelector('[data-zoom="-0.5"]').disabled = state.expandedZoom <= 1;
+  dialog.querySelector('[data-zoom="0.5"]').disabled = state.expandedZoom >= 4;
+}
+
 async function selectScene(id, updateUrl = true, options = {}) {
   const selected =
     scenes("desktop").find((scene) => scene.id === id) || scenes("desktop")[0];
@@ -571,7 +647,9 @@ async function updateExpanded() {
   if (region.firstElementChild !== image) {
     region.replaceChildren(image);
     region.scrollTop = 0;
+    region.scrollLeft = 0;
   }
+  image.style.width = "";
   dialog.style.width = width + 2 + "px";
   dialog.dataset.format = format;
   dialog.dataset.scene = scene.id;
@@ -584,6 +662,7 @@ async function updateExpanded() {
     dialog.showModal();
     dialog.querySelector("#close-expanded").focus({ preventScroll: true });
   }
+  if (mobileViewport.matches) sizeMobileExpanded();
   pruneExpandedImages();
 }
 
@@ -594,13 +673,15 @@ function closeExpanded() {
   const dialog = document.querySelector("#expanded-view");
   if (dialog.open) dialog.close();
   document.querySelector(".expanded-stage").replaceChildren();
-  if (format) state.devices.get(format).scroll.focus({ preventScroll: true });
+  if (format) (mobileViewport.matches && state.expandedTrigger || state.devices.get(format).scroll).focus({ preventScroll: true });
   holdSlide("expanded", false);
   pruneExpandedImages();
 }
 
-function openExpanded(format) {
+function openExpanded(format, trigger = state.devices.get(format).scroll) {
   if (!state.initialized) return;
+  state.expandedTrigger = trigger;
+  state.expandedZoom = null;
   state.devices.get(format).scroll.focus({ preventScroll: true });
   if (state.requestedScene) {
     state.revision++;
@@ -644,7 +725,9 @@ function showProject(project, screenshotData, projects) {
   document.querySelector("#project-live").href = project.liveUrl;
   document.querySelector("#project-availability").textContent = project.availability;
   const gallery = document.querySelector("#project-views");
+  gallery.dataset.device = state.mobileFormat;
   gallery.prepend(makeDevice("desktop"), makeDevice("phone"));
+  gallery.prepend(makeMobileGalleryControls());
   const navigation = document.querySelector("#scene-navigation");
   const options = element("ul", "scene-options splide__list");
   options.replaceChildren(
@@ -713,6 +796,7 @@ function showProject(project, screenshotData, projects) {
     .querySelector(".gallery-navigation")
     .addEventListener("keydown", navigateKeys);
   const dialog = document.querySelector("#expanded-view");
+  dialog.insertBefore(makeMobileZoomControls(), dialog.querySelector(".expanded-stage"));
   dialog.querySelector("#close-expanded").addEventListener("click", closeExpanded);
   dialog.addEventListener("click", (event) => {
     if (!dialog.open) return;
@@ -725,9 +809,26 @@ function showProject(project, screenshotData, projects) {
     )
       closeExpanded();
   });
-  dialog.addEventListener("keydown", navigateKeys);
+  dialog.addEventListener("keydown", (event) => {
+    if (mobileViewport.matches && event.target.closest(".expanded-image-region")) return;
+    navigateKeys(event);
+  });
   dialog.addEventListener("keydown", (event) => {
     if (event.key !== "Tab") return;
+    if (mobileViewport.matches) {
+      const targets = [...dialog.querySelectorAll('button:not(:disabled), [tabindex="0"]')]
+        .filter((node) => node.getClientRects().length);
+      const first = targets[0];
+      const last = targets.at(-1);
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus({ preventScroll: true });
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus({ preventScroll: true });
+      }
+      return;
+    }
     const close = dialog.querySelector("#close-expanded");
     const content = dialog.querySelector(".expanded-image-region");
     if (event.shiftKey && document.activeElement === close) {
@@ -778,6 +879,12 @@ function showProject(project, screenshotData, projects) {
     sizeDevices();
     if (state.expandedFormat) updateExpanded();
   });
+  mobileViewport.addEventListener("change", (event) => {
+    if (event.matches) state.autoplay = false;
+    sizeDevices();
+    scheduleSlide();
+    if (state.expandedFormat) updateExpanded();
+  });
   matchMedia("(prefers-reduced-motion: reduce)").addEventListener(
     "change",
     (event) => {
@@ -801,6 +908,19 @@ function sizeDevices() {
     main.clientWidth -
     parseFloat(mainStyles.paddingLeft) -
     parseFloat(mainStyles.paddingRight);
+  if (mobileViewport.matches) {
+    gallery.style.width = "";
+    for (const [format, device] of state.devices) {
+      const width = Math.min(mainWidth, format === "phone" ? 440 : mainWidth);
+      const viewport = state.screenshots.viewports[format];
+      device.previewWidth = width - 2;
+      device.root.style.height = format === "desktop" ? (width - 2) * viewport.height / viewport.width + 32 + "px" : "";
+      device.root.style.left = "0px";
+      device.root.style.top = "0px";
+    }
+    refreshPreviewResolution();
+    return;
+  }
   const availableWidth = narrow
     ? mainWidth
     : mainWidth - info.offsetWidth - parseFloat(mainStyles.columnGap);
@@ -884,6 +1004,10 @@ function sizeDevices() {
       Math.round(bounds.top * devicePixelRatio) / devicePixelRatio -
       bounds.top + "px";
   }
+  refreshPreviewResolution();
+}
+
+function refreshPreviewResolution() {
   clearTimeout(state.resizeTimer);
   if (state.initialized)
     state.resizeTimer = setTimeout(() => {
@@ -971,11 +1095,11 @@ function warmProject(project, intent = true) {
         state.projectWarmups.delete(key);
         return;
       }
-      const narrow = matchMedia("(max-width: 760px)").matches;
+      const narrow = mobileViewport.matches;
       await Promise.all(["desktop", "phone"].map((format) => {
         const scene = screenshots.scenes[colorScheme][format][0];
         // Prefetch display previews, reserving larger originals for the viewer.
-        const width = narrow ? innerWidth * (format === "phone" ? 0.43 : 0.57) :
+        const width = narrow ? Math.min(innerWidth - 32, format === "phone" ? 440 : innerWidth - 32) :
           format === "phone" ? screenshots.viewports.phone.width : innerWidth;
         const physicalWidth = Math.min(width * devicePixelRatio, logicalSize(scene).width * 2);
         return warmImage(choosePreviewSource(scene, physicalWidth));

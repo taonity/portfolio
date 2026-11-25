@@ -6,7 +6,8 @@ test("Artist Insight shows only Main, Settings and another listener's Share page
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/projects/artist-insight/");
   await expect(page.locator("#project-views")).toHaveAttribute("aria-busy", "false");
-  await page.getByRole("button", { name: "Pause slideshow", exact: true }).click();
+  const pause = page.getByRole("button", { name: "Pause slideshow", exact: true });
+  if (await pause.count()) await pause.click();
   await page.evaluate(() => document.fonts.ready);
   await expect(page.locator(".scene-button")).toHaveText(["Main", "Settings", "Share"]);
   await expect(page.locator("#project-availability")).toContainText("Mira Vell is signed in");
@@ -66,7 +67,7 @@ test("GenTool has a project page with synchronized, scrollable screenshot views"
   await expect(page.locator("#expanded-view")).toBeHidden();
   await page.setViewportSize({ width: 320, height: 568 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  await expect.poll(() => page.locator(".project-layout").evaluate((node) => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(568);
+  await expect.poll(() => page.evaluate(() => document.querySelector(".contact-footer").getBoundingClientRect().top - document.querySelector(".project-layout").getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(-1);
 });
 
 async function openProject(page) {
@@ -76,6 +77,12 @@ async function openProject(page) {
     "aria-busy",
     "false",
   );
+}
+
+async function showDevice(page, format) {
+  if (await page.locator(".mobile-gallery-toolbar").isVisible())
+    await page.getByRole("button", { name: format === "phone" ? "Phone" : "Desktop", exact: true }).click();
+  await expect(page.locator("." + format + "-view")).toBeVisible();
 }
 
 async function chooseScene(page, id) {
@@ -420,13 +427,15 @@ test("Fullstack Starter has its own screenshots and consistent project details",
   await readyImages(page);
   const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight, content: document.documentElement.scrollWidth, navigation: document.querySelector(".gallery-navigation").getBoundingClientRect().bottom }));
   expect(viewport.content).toBeLessThanOrEqual(viewport.width);
-  expect(viewport.navigation).toBeLessThanOrEqual(viewport.height + 1);
+  if (viewport.width > 760) expect(viewport.navigation).toBeLessThanOrEqual(viewport.height + 1);
+  else expect(viewport.navigation).toBeLessThanOrEqual(await page.locator(".contact-footer").evaluate(node => node.getBoundingClientRect().top));
 });
 
 test("both devices and text navigation fit the viewport with sharp images", async ({
   page,
   baseURL,
 }, testInfo) => {
+  test.skip(testInfo.project.name.startsWith("phone"), "Desktop paired layout; phone layout is covered in mobile.spec.js");
   const failures = [];
   page.on("pageerror", (error) => failures.push(error.message));
   page.on("response", (response) => {
@@ -540,6 +549,7 @@ test("one scene selector synchronizes both devices and preserves vertical scroll
   await expectBothScenes(page, "pipeline-details");
   await readyImages(page);
   for (const format of ["desktop", "phone"]) {
+    await showDevice(page, format);
     const scroll = page.locator("." + format + "-scroll");
     const dimensions = await scroll.evaluate((node) => ({
       content: node.scrollHeight,
@@ -589,6 +599,7 @@ test("mobile JSON captures scroll through the complete payload in the frame and 
 test("compact popups show a title, scroll, navigate by keyboard, and close outside or on Escape", async ({
   page,
 }, testInfo) => {
+  test.skip(testInfo.project.name.startsWith("phone"), "Desktop side rail; mobile viewer is covered in mobile.spec.js");
   await openProject(page);
   for (const format of ["desktop", "phone"]) {
     await chooseScene(page, "summaries");
@@ -686,6 +697,7 @@ test("compact popups show a title, scroll, navigate by keyboard, and close outsi
 test("desktop height stays constant across every scene and shorter windows", async ({
   page,
 }, testInfo) => {
+  test.skip(testInfo.project.name.startsWith("phone"), "Desktop paired layout");
   await openProject(page);
   const initial = await page.locator(".browser-shell").boundingBox();
   const initialImage = await page
@@ -715,7 +727,6 @@ test("desktop height stays constant across every scene and shorter windows", asy
     [1366, 768],
     [1440, 900],
     [1920, 1080],
-    [320, 700],
   ]) {
     await page.setViewportSize({ width, height });
     await expect
@@ -955,10 +966,11 @@ test("Splide keeps the active tab and controls accessible at every window size",
         };
       });
     expect(geometry.controls.right).toBeLessThanOrEqual(geometry.bar.right + 1);
-    expect(geometry.controls.left).toBeGreaterThan(geometry.nav.right);
-    expect(
-      Math.abs(geometry.controls.center - geometry.nav.center),
-    ).toBeLessThan(1);
+    if (width <= 760) expect(geometry.controls.top).toBeGreaterThanOrEqual(geometry.nav.bottom);
+    else {
+      expect(geometry.controls.left).toBeGreaterThan(geometry.nav.right);
+      expect(Math.abs(geometry.controls.center - geometry.nav.center)).toBeLessThan(1);
+    }
     expect(geometry.scrollbar).toBe("hidden");
     expect(geometry.choices.length).toBeGreaterThan(0);
     await expect(
@@ -1192,6 +1204,7 @@ test("switching phone and desktop popups never exposes the previous image or siz
   const theme = testInfo.project.use.colorScheme;
   const dialog = page.locator("#expanded-view");
   const open = async (format) => {
+    await showDevice(page, format);
     await page
       .locator("." + format + "-scroll")
       .click({ position: { x: 20, y: 20 } });
@@ -1214,6 +1227,7 @@ test("switching phone and desktop popups never exposes the previous image or siz
     },
   );
   try {
+    await showDevice(page, "desktop");
     await page.locator(".desktop-scroll").click({ position: { x: 20, y: 20 } });
     await expect.poll(() => desktopBlocked).toBe(true);
     await expect(dialog).toBeHidden();
@@ -1243,6 +1257,7 @@ test("switching phone and desktop popups never exposes the previous image or siz
     },
   );
   try {
+    await showDevice(page, "phone");
     await page.locator(".phone-scroll").click({ position: { x: 20, y: 20 } });
     await expect.poll(() => phoneBlocked).toBe(true);
     await expect(dialog).toBeHidden();
@@ -1274,8 +1289,8 @@ test("switching phone and desktop popups never exposes the previous image or siz
     expect(frame.complete).toBe(true);
     expect(frame.sourceWidth).toBe(originalWidth);
     expect(frame.src).toContain("/" + frame.format + "/");
-    expect(frame.width).toBeLessThanOrEqual(viewport.width * 0.94 + 1);
-    expect(frame.height).toBeLessThanOrEqual(viewport.height - 15);
+    expect(frame.width).toBeLessThanOrEqual(viewport.width <= 760 ? viewport.width : viewport.width * 0.94 + 1);
+    expect(frame.height).toBeLessThanOrEqual(viewport.width <= 760 ? viewport.height : viewport.height - 15);
     expect(frame.screenWidth).toBeGreaterThan(0);
     expect(frame.screenHeight).toBeGreaterThan(0);
     expect(frame.screenWidth * ratio).toBeLessThanOrEqual(originalWidth);
@@ -1684,6 +1699,7 @@ test("the first screenshot pair appears at its final size", async ({ page }, tes
 test("expanded chrome stays visible while scrolling and Close restores focus", async ({ page }) => {
   await openProject(page);
   for (const format of ["desktop", "phone"]) {
+    await showDevice(page, format);
     await chooseScene(page, "llm-payloads");
     await expectBothScenes(page, "llm-payloads");
     const trigger = page.locator(`.${format}-scroll`);
@@ -1699,7 +1715,10 @@ test("expanded chrome stays visible while scrolling and Close restores focus", a
     await expect(dialog.locator("#expanded-title")).toHaveText("LLM JSON");
     expect((await close.boundingBox()).y).toBe(before.y);
     await page.keyboard.press("Tab");
-    await expect(dialog.locator(".expanded-image-region")).toBeFocused();
+    if (await page.locator(".mobile-zoom-controls").isVisible()) {
+      await expect(page.getByRole("button", { name: format === "desktop" ? "Zoom out" : "Zoom in", exact: true })).toBeFocused();
+      await dialog.locator(".expanded-image-region").focus();
+    } else await expect(dialog.locator(".expanded-image-region")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(close).toBeFocused();
     await close.click();
@@ -1708,7 +1727,8 @@ test("expanded chrome stays visible while scrolling and Close restores focus", a
   }
 });
 
-test("the side rail and title dismiss the viewer while screenshot clicks keep it open", async ({ page }) => {
+test("the side rail and title dismiss the viewer while screenshot clicks keep it open", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name.startsWith("phone"), "Desktop side rail; mobile uses an explicit Close button");
   await openProject(page);
   const dialog = page.getByRole("dialog");
   for (const format of ["desktop", "phone"]) {
