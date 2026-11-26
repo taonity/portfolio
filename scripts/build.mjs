@@ -13,6 +13,7 @@ for (const name of [
   "styles.css",
   "app.js",
   "theme.js",
+  "manifest.webmanifest",
   "projects",
   "data",
   "assets",
