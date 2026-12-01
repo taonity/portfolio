@@ -8,7 +8,11 @@
     "availability": "Yarik is in closed testing. The bot is publicly accessible, but I’m keeping the test chat link off the portfolio for now. Integrations with popular chat platforms are planned.",
     "basedOn": "fullstack-starter",
     "tags": ["OpenRouter", "WebSocket"],
-    "cover": { "format": "phone", "scene": "outbound" },
+    "cover": {
+      "format": "phone",
+      "scene": "outbound",
+      "technologies": ["openrouter", "taonity"]
+    },
     "language": "Kotlin / TypeScript",
     "repository": "https://github.com/taonity/sinair-llm-bot",
     "captures": {
@@ -35,7 +39,11 @@
       "Grafana",
       "GitHub Actions CI/CD"
     ],
-    "cover": { "format": "phone", "scene": "admin" },
+    "cover": {
+      "format": "phone",
+      "scene": "admin",
+      "technologies": ["kotlin", "springboot", "typescript", "nextdotjs", "postgresql", "grafana"]
+    },
     "sceneOrder": ["admin", "config", "about", "login", "request-access", "access-pending"],
     "sceneLabels": { "login": "Sign in", "request-access": "Request access", "access-pending": "Access pending" },
     "language": "Kotlin / TypeScript",
@@ -57,7 +65,8 @@
     "tags": ["GenTool Apache index parser", "Discord OAuth2", "PassMark"],
     "cover": {
       "format": "phone",
-      "scene": "players"
+      "scene": "players",
+      "technologies": ["cnc-generals-usa", "taonity"]
     },
     "sceneOrder": [
       "players",
@@ -96,6 +105,7 @@
     "cover": {
       "format": "phone",
       "scene": "main",
+      "technologies": ["spotify", "taonity"],
       "background": { "light": "#f7fbf7", "dark": "#191414" }
     },
     "sceneOrder": ["main", "settings", "share"],

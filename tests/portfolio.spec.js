@@ -356,7 +356,8 @@ test("the contact footer is reachable from the homepage and project pages", asyn
   });
   try {
     await page.reload();
-    await expect(grid).toHaveAttribute("aria-busy", "true");
+    await expect(grid).toHaveAttribute("aria-busy", "false");
+    await expect(grid.locator(".project-card")).toHaveCount(4);
     releaseProjects();
     await expect(grid).toHaveAttribute("aria-busy", "false");
     await expect(footer).toBeInViewport({ ratio: 0.99 });

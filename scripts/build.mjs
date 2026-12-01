@@ -3,6 +3,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 await import("./prepare-vendor.mjs");
+await import("./prepare-tech-patterns.mjs");
+await import("./prepare-header-font.mjs");
+await import("./prepare-project-index.mjs");
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const dist = path.join(root, "dist");
@@ -12,7 +15,9 @@ for (const name of [
   "index.html",
   "styles.css",
   "app.js",
+  "project-cards.js",
   "theme.js",
+  "night-sky.js",
   "manifest.webmanifest",
   "projects",
   "data",

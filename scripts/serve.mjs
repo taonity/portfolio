@@ -4,6 +4,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 await import("./prepare-vendor.mjs");
+await import("./prepare-tech-patterns.mjs");
+await import("./prepare-header-font.mjs");
+await import("./prepare-project-index.mjs");
 
 const root = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
 const port = Number(process.env.PORT || 4173);

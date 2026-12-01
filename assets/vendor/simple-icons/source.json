@@ -1,0 +1,19 @@
+{
+  "name": "Simple Icons",
+  "version": "16.39.0",
+  "repository": "https://github.com/simple-icons/simple-icons",
+  "license": "CC0-1.0",
+  "icons": [
+    "kotlin",
+    "springboot",
+    "typescript",
+    "nextdotjs",
+    "postgresql",
+    "grafana",
+    "openrouter",
+    "discord",
+    "apache",
+    "spotify",
+    "kofi"
+  ]
+}

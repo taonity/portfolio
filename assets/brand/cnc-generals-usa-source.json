@@ -1,0 +1,8 @@
+{
+  "name": "Command & Conquer: Generals — USA faction emblem",
+  "owner": "Electronic Arts",
+  "file": "cnc-generals-usa.jpg",
+  "source": "https://www.cnclabs.com/generals/images/americanlogo.jpg",
+  "reference": "https://www.cnclabs.com/generals/factions/usa/",
+  "usage": "Original USA faction emblem, bundled locally and displayed as a monochrome luminance mask in the GenTool card background."
+}

@@ -1,3 +1,6 @@
+import "./night-sky.js";
+import { projectCardTags, renderProjectCard } from "./project-cards.js";
+
 const icons =
   '<svg viewBox="0 0 12 10" aria-hidden="true"><path d="M1 8V6m3 2V4m3 4V2m3 6V0" stroke="currentColor" stroke-width="1.6"/></svg><svg viewBox="0 0 15 8" aria-hidden="true"><rect x=".5" y=".5" width="12" height="7" rx="1.2" fill="none" stroke="currentColor"/><rect x="2" y="2" width="9" height="4" rx=".4" fill="currentColor"/><path d="M14 2.5v3" stroke="currentColor"/></svg>';
 const mobileViewport = matchMedia("(max-width: 760px), (max-width: 1100px) and (hover: none) and (pointer: coarse)");
@@ -38,6 +41,7 @@ const state = {
 
 const slideInterval = 8000;
 const transitionDuration = 240;
+const coverScrollPixelsPerSecond = 3.5;
 
 function logicalSize(scene) {
   return {
@@ -452,6 +456,26 @@ function sizeMobileExpanded(preserveCenter = false) {
   dialog.querySelector('[data-zoom="0.5"]').disabled = state.expandedZoom >= 4;
 }
 
+function updateSceneIndicator(animate = true) {
+  const list = document.querySelector(".scene-options");
+  const indicator = list?.querySelector(".scene-indicator");
+  const selected = list?.querySelector('.scene-button[aria-pressed="true"]');
+  if (!indicator || !selected) return;
+  const bounds = selected.getBoundingClientRect();
+  const left = bounds.left - list.getBoundingClientRect().left;
+  const shouldAnimate = animate && indicator.dataset.ready === "true";
+  indicator.style.transition = shouldAnimate ? "" : "none";
+  indicator.hidden = false;
+  indicator.style.width = bounds.width + "px";
+  indicator.style.transform = `translateX(${left}px)`;
+  if (!shouldAnimate) {
+    // Commit the initial/resized position before enabling future transitions.
+    indicator.getBoundingClientRect();
+    indicator.style.transition = "";
+  }
+  indicator.dataset.ready = "true";
+}
+
 async function selectScene(id, updateUrl = true, options = {}) {
   const selected =
     scenes("desktop").find((scene) => scene.id === id) || scenes("desktop")[0];
@@ -548,6 +572,7 @@ async function selectScene(id, updateUrl = true, options = {}) {
         String(button.dataset.scene === state.scene),
       ),
     );
+  updateSceneIndicator(animate);
   if (state.navigation && state.navigation.index !== index)
     state.navigation.go(index);
   if (state.expandedFormat) updateExpanded();
@@ -741,6 +766,11 @@ function showProject(project, screenshotData, projects) {
       return slide;
     }),
   );
+  const indicator = element("li", "scene-indicator");
+  indicator.setAttribute("aria-hidden", "true");
+  indicator.style.setProperty("--scene-transition-duration", transitionDuration + "ms");
+  indicator.hidden = true;
+  options.prepend(indicator);
   navigation.replaceChildren(options);
   state.navigation = new Splide(document.querySelector(".gallery-navigation"), {
     role: "group",
@@ -781,6 +811,7 @@ function showProject(project, screenshotData, projects) {
   });
   state.navigation.on("drag", () => holdSlide("navigation-drag", true));
   state.navigation.on("dragged", () => holdSlide("navigation-drag", false));
+  state.navigation.on(["mounted", "resized"], () => updateSceneIndicator(false));
   state.navigation.mount();
   new ResizeObserver(() => state.navigation.emit("resize", true)).observe(
     navigation,
@@ -1131,10 +1162,29 @@ async function warmHomepageProjects() {
   }
 }
 
+function sizeCoverScroll(card) {
+  if (!card.image.naturalWidth) return;
+  const content = card.cover.querySelector(".project-cover-content");
+  const bounds = card.cover.getBoundingClientRect();
+  const visibleHeight = Math.min(content.clientHeight, bounds.top + card.cover.clientHeight - content.getBoundingClientRect().top);
+  const distance = Math.max(0, Math.floor(card.image.getBoundingClientRect().height - visibleHeight));
+  const duration = Math.max(1, distance / coverScrollPixelsPerSecond * 1000);
+  card.cover.style.setProperty("--cover-scroll-end", -distance + "px");
+  card.cover.style.setProperty("--cover-scroll-duration", duration + "ms");
+  card.cover.style.setProperty("--cover-scroll-delay", -duration * (0.2 + card.index * 0.1) + "ms");
+  card.cover.style.setProperty("--cover-scroll-direction", card.index % 2 ? "alternate-reverse" : "alternate");
+  card.cover.dataset.scroll = String(distance > 1);
+}
+
+function updateCoverPlayback(card) {
+  card.cover.style.setProperty("--cover-play-state", !document.hidden && card.inView ? "running" : "paused");
+}
+
 async function loadCover(card) {
   const revision = ++card.revision;
   const colorScheme = theme();
   card.cover.dataset.status = "loading";
+  card.cover.dataset.scroll = "false";
   card.cover.setAttribute("aria-busy", "true");
   card.cover.style.setProperty("--project-cover-background", card.project.cover.background?.[colorScheme] ?? "");
   card.image.src = coverSource(card.project, colorScheme);
@@ -1148,50 +1198,58 @@ async function loadCover(card) {
   }
   if (revision !== card.revision) return;
   rememberWarmSource(`assets/projects/${card.project.id}/${colorScheme}/${card.project.cover.format}/${card.project.cover.scene}.png`);
+  sizeCoverScroll(card);
   card.cover.dataset.status = "ready";
   card.cover.setAttribute("aria-busy", "false");
 }
 
 function showIndex(projects) {
-  const cards = projects.map((project) => {
-    const card = element("article", "project-card");
-    const link = element("a", "project-card-link");
-    link.href = asset("projects/" + project.id + "/");
+  const grid = document.querySelector("#project-grid");
+  const existing = new Map([...grid.querySelectorAll(".project-card")]
+    .map((card) => [card.dataset.projectId, card]));
+  const cards = projects.map((project, index) => {
+    let card = existing.get(project.id);
+    if (!card) {
+      const template = document.createElement("template");
+      template.innerHTML = renderProjectCard(project, projects);
+      card = template.content.firstElementChild;
+    }
+    const link = card.querySelector(".project-card-link");
     link.addEventListener("pointerenter", () => prepareProjectNavigation(project));
     link.addEventListener("focusin", () => prepareProjectNavigation(project));
     link.addEventListener("pointerdown", () => prepareProjectNavigation(project), { passive: true });
-    const cover = element("div", "project-cover");
-    const coverScreen = element("div", "project-cover-screen");
-    const coverContent = element("div", "project-cover-content");
-    const image = element("img");
-    image.alt = project.title + ", " + project.cover.format + " screenshot";
-    image.loading = "eager";
-    image.decoding = "async";
-    coverContent.append(image);
-    coverScreen.append(coverContent);
-    cover.append(coverScreen);
-    const content = element("div", "project-card-content");
-    const heading = element("h2", "", project.title);
-    const tags = element("ul", "project-tags");
-    tags.setAttribute("aria-label", "Project tags");
-    tags.append(...projectTagItems(project, projects));
-    content.append(heading, tags, element("p", "", project.description));
-    const bottom = element("div", "project-card-bottom");
-    bottom.append(
-      element("span", "project-open", "View project ↗"),
-    );
-    content.append(bottom);
-    link.append(cover, content);
-    card.append(link);
-    const cardState = { project, image, cover, revision: 0 };
+    const cover = card.querySelector(".project-cover");
+    const image = cover.querySelector("img");
+    const heading = card.querySelector("h2");
+    const description = card.querySelector(".project-card-content > p");
+    const tags = card.querySelector(".project-tags");
+    if (heading.textContent !== project.title) heading.textContent = project.title;
+    if (description.textContent !== project.description) description.textContent = project.description;
+    if (JSON.stringify([...tags.children].map((tag) => tag.textContent)) !== JSON.stringify(projectCardTags(project, projects)))
+      tags.replaceChildren(...projectTagItems(project, projects));
+    const cardState = { project, image, cover, index, inView: false, revision: 0 };
     state.cards.push(cardState);
     cardState.ready = loadCover(cardState);
     return card;
   });
-  document.querySelector("#project-grid").replaceChildren(...cards);
+  if (grid.children.length !== cards.length || cards.some((card, index) => grid.children[index] !== card))
+    grid.replaceChildren(...cards);
+  const coverResize = new ResizeObserver(() => state.cards.forEach(sizeCoverScroll));
+  const coverVisibility = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const card = state.cards.find((item) => item.cover === entry.target);
+      card.inView = entry.isIntersecting;
+      updateCoverPlayback(card);
+    }
+  });
+  for (const card of state.cards) {
+    coverResize.observe(card.cover);
+    coverVisibility.observe(card.cover);
+  }
   document.querySelector("#project-grid").setAttribute("aria-busy", "false");
   warmHomepageProjects();
   document.addEventListener("visibilitychange", () => {
+    state.cards.forEach(updateCoverPlayback);
     if (document.visibilityState === "visible") warmHomepageProjects();
   });
   // The cards can push the contact heading out of view after fragment navigation.
@@ -1242,6 +1300,14 @@ async function start() {
     const container =
       document.querySelector("#project-views") ||
       document.querySelector("#project-grid");
+    // The static index stays useful even when metadata cannot be fetched.
+    if (container.querySelector(".project-card")) {
+      container.querySelectorAll(".project-cover").forEach((cover) => {
+        cover.dataset.status = "error";
+        cover.setAttribute("aria-busy", "false");
+      });
+      return;
+    }
     const message = element("p", "loading-message", error.message);
     message.setAttribute("role", "alert");
     container.replaceChildren(message);
