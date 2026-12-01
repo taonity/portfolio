@@ -907,7 +907,10 @@ test("both static pages work under a hosting subdirectory without API requests",
     "src",
     /\/dist\/assets\//,
   );
-  await expect(page.locator("canvas, form")).toHaveCount(0);
+  await expect(page.locator("canvas, form")).toHaveCount(1);
+  await expect(
+    page.locator('.night-sky[aria-hidden="true"] > canvas'),
+  ).toHaveCount(1);
   await expect(page.getByRole("button", { name: /README/i })).toHaveCount(0);
   expect(requests).toEqual([]);
 });
