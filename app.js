@@ -41,7 +41,7 @@ const state = {
 
 const slideInterval = 8000;
 const transitionDuration = 240;
-const coverScrollPixelsPerSecond = 3.5;
+const coverScrollPixelsPerSecond = 6;
 
 function logicalSize(scene) {
   return {
@@ -1219,6 +1219,12 @@ function showIndex(projects) {
     link.addEventListener("focusin", () => prepareProjectNavigation(project));
     link.addEventListener("pointerdown", () => prepareProjectNavigation(project), { passive: true });
     const cover = card.querySelector(".project-cover");
+    const hoverPreview = (event) => {
+      if (event.pointerType !== "touch") cover.dataset.hovered = "true";
+    };
+    card.addEventListener("pointerenter", hoverPreview);
+    card.addEventListener("pointermove", hoverPreview);
+    card.addEventListener("pointerleave", () => delete cover.dataset.hovered);
     const image = cover.querySelector("img");
     const heading = card.querySelector("h2");
     const description = card.querySelector(".project-card-content > p");
@@ -1251,6 +1257,18 @@ function showIndex(projects) {
   document.addEventListener("visibilitychange", () => {
     state.cards.forEach(updateCoverPlayback);
     if (document.visibilityState === "visible") warmHomepageProjects();
+  });
+  window.addEventListener("pageshow", () => {
+    // A restored page may not receive another intersection notification.
+    for (const card of state.cards) {
+      // Browsers can restore :hover and click focus from the outgoing page,
+      // even when the pointer has since moved elsewhere. Wait for fresh input.
+      delete card.cover.dataset.hovered;
+      const bounds = card.cover.getBoundingClientRect();
+      card.inView = bounds.bottom > 0 && bounds.top < innerHeight &&
+        bounds.right > 0 && bounds.left < innerWidth;
+      updateCoverPlayback(card);
+    }
   });
   // The cards can push the contact heading out of view after fragment navigation.
   if (location.hash === "#contact") {

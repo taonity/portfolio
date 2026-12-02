@@ -171,8 +171,18 @@ reducedMotion.addEventListener("change", () => {
 });
 document.addEventListener("visibilitychange", updateSky);
 document.addEventListener("prerenderingchange", updateSky);
-window.addEventListener("pagehide", stopSky);
-window.addEventListener("pageshow", updateSky);
+window.addEventListener("pagehide", () => {
+  stopSky();
+  // Do not save an old star frame in the back/forward cache. The next page
+  // keeps advancing with wall-clock time while this document is frozen.
+  sky.style.visibility = "hidden";
+  context?.clearRect(0, 0, canvas.width, canvas.height);
+});
+window.addEventListener("pageshow", () => {
+  // Paint the current time before exposing the restored canvas again.
+  updateSky();
+  sky.style.removeProperty("visibility");
+});
 window.addEventListener("resize", () => {
   cancelAnimationFrame(resizeFrame);
   if (isVisible()) resizeFrame = requestAnimationFrame(drawStars);

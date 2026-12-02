@@ -447,8 +447,13 @@ body[data-page="index"] {
     animation-delay: var(--cover-scroll-delay);
     animation-play-state: var(--cover-play-state, paused);
   }
-  .project-card:is(:hover, :focus-within) .project-cover img {
+  .project-card:has(:focus-visible) .project-cover img {
     animation-play-state: paused;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .project-cover[data-hovered="true"] img {
+      animation-play-state: paused;
+    }
   }
 }
 @keyframes cover-scroll {

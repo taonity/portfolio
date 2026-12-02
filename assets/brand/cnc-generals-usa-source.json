@@ -1,8 +1,9 @@
 {
   "name": "Command & Conquer: Generals — USA faction emblem",
   "owner": "Electronic Arts",
-  "file": "cnc-generals-usa.jpg",
-  "source": "https://www.cnclabs.com/generals/images/americanlogo.jpg",
-  "reference": "https://www.cnclabs.com/generals/factions/usa/",
-  "usage": "Original USA faction emblem, bundled locally and displayed as a monochrome luminance mask in the GenTool card background."
+  "file": "cnc-generals-usa.png",
+  "source": "User-supplied black USA faction eagle-and-sword emblem image.",
+  "preparation": "Transparent cutout prepared with the built-in imagegen tool; outside watermark excluded and the complete emblem retained.",
+  "prompt": "Edit the attached black USA faction eagle-and-sword emblem image for use as a small website pattern logo. Preserve the exact emblem silhouette, proportions, internal transparent dividing lines, wing tips, eagle head, central star and sword. Remove the white/off-white background to genuine transparency. Exclude the small 'teethehee' watermark at the lower right (it lies entirely outside the emblem); do not include any text. Crop closely around the complete emblem, with only a tiny equal transparent padding; keep the entire sword pommel at top and sword point at bottom and both wing tips uncut. Output the emblem as solid black ink on transparent background. No redesign, no shadows, no added details or glow. This is a faithful cutout of the supplied asset.",
+  "usage": "Bundled locally and displayed as a monochrome alpha mask in the GenTool card background."
 }

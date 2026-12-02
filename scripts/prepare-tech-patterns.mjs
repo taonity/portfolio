@@ -21,8 +21,10 @@ for (const project of projects) {
       return `<filter id="taonity-ink" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1 1 1 0 0"/></filter><mask id="taonity-mask" x="0" y="0" width="24" height="24" maskUnits="userSpaceOnUse" style="mask-type:alpha"><image href="data:image/png;base64,${logo.toString("base64")}" width="24" height="24" preserveAspectRatio="xMidYMid meet" filter="url(#taonity-ink)"/></mask><clipPath id="taonity-inner"><circle cx="12" cy="12" r="10.6"/></clipPath><symbol id="tech-${index}" viewBox="0 0 24 24" preserveAspectRatio="xMidYMid meet"><rect width="24" height="24" mask="url(#taonity-mask)" clip-path="url(#taonity-inner)"/><circle cx="12" cy="12" r="11.4" fill="none" stroke="#8fa6bf" stroke-width="0.9"/></symbol>`;
     }
     if (technology === "cnc-generals-usa") {
-      const logo = await readFile(new URL("assets/brand/cnc-generals-usa.jpg", root));
-      return `<filter id="generals-usa-ink" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="linear" slope="3" intercept="-0.35"/><feFuncG type="linear" slope="3" intercept="-0.35"/><feFuncB type="linear" slope="3" intercept="-0.35"/></feComponentTransfer></filter><mask id="generals-usa-mask" x="0" y="0" width="100" height="100" maskUnits="userSpaceOnUse" style="mask-type:luminance"><image href="data:image/jpeg;base64,${logo.toString("base64")}" width="100" height="100" filter="url(#generals-usa-ink)"/></mask><symbol id="tech-${index}" viewBox="10 8 80 84" preserveAspectRatio="xMidYMid meet"><rect width="100" height="100" mask="url(#generals-usa-mask)"/></symbol>`;
+      const logo = await readFile(new URL("assets/brand/cnc-generals-usa.png", root));
+      // The supplied emblem is a transparent cutout. Use its alpha directly so
+      // the black ink is recolored consistently with the other wallpaper marks.
+      return `<mask id="generals-usa-mask" x="0" y="0" width="1306" height="1205" maskUnits="userSpaceOnUse" style="mask-type:alpha"><image href="data:image/png;base64,${logo.toString("base64")}" width="1306" height="1205"/></mask><symbol id="tech-${index}" viewBox="0 0 1306 1205" preserveAspectRatio="xMidYMid meet"><rect width="1306" height="1205" mask="url(#generals-usa-mask)"/></symbol>`;
     }
     if (!source.icons.includes(technology)) throw new Error(`Unknown technology: ${technology}`);
     const icon = await readFile(new URL(`assets/vendor/simple-icons/icons/${technology}.svg`, root), "utf8");
